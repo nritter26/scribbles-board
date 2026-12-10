@@ -1,0 +1,79 @@
+{{define "card"}}
+<article class="card" data-id="{{.ID}}" data-position="{{.Position}}" data-href="{{.URL}}" data-edit="{{.URL}}?edit=1" tabindex="0">
+  <div class="card-top">
+    <span class="card-key">{{.Key}}</span>
+    {{if .PriorityClass}}<span class="prio {{.PriorityClass}}">{{.PriorityLabel}}</span>{{end}}
+  </div>
+  <a class="card-title" href="{{.URL}}">{{.Title}}</a>
+  {{if .Labels}}
+  <div class="labels">
+    {{range .Labels}}<span class="label" style="--label:{{.Color}}">{{.Name}}</span>{{end}}
+  </div>
+  {{end}}
+  <div class="card-foot">
+    {{if .DueLabel}}<span class="due {{.DueClass}}">◷ {{.DueLabel}}</span>{{end}}
+    {{if .ChecklistTotal}}<span class="check-progress" title="{{.ChecklistDone}}/{{.ChecklistTotal}} done">
+      <span class="check-bar"><span style="width:{{.Percent}}%"></span></span>{{.ChecklistDone}}/{{.ChecklistTotal}}
+    </span>{{end}}
+    {{if .CommentCount}}<span class="muted small">✎ {{.CommentCount}}</span>{{end}}
+  </div>
+  <div class="card-actions">
+    <form method="post" action="/items/{{.ID}}/complete" class="inline">
+      <button class="icon-btn ok" title="Complete (x)" aria-label="Complete">✓</button>
+    </form>
+    <form method="post" action="/items/{{.ID}}/delete" class="inline" onsubmit="return confirm('Move this item to trash?')">
+      <button class="icon-btn danger" title="Delete" aria-label="Delete">×</button>
+    </form>
+  </div>
+</article>
+{{end}}
+
+{{define "compact_item"}}
+<a class="compact-item" href="{{.URL}}">
+  <span class="compact-key">{{.Key}}</span>
+  <span class="compact-title">{{.Title}}</span>
+  {{if .DueLabel}}<span class="due {{.DueClass}}">{{.DueLabel}}</span>{{end}}
+  {{if .PriorityClass}}<span class="prio {{.PriorityClass}}">{{.PriorityLabel}}</span>{{end}}
+  {{if .Labels}}<span class="compact-labels">{{range .Labels}}<span class="dot" style="--label:{{.Color}}" title="{{.Name}}"></span>{{end}}</span>{{end}}
+</a>
+{{end}}
+
+{{define "linked_from"}}
+{{if .}}
+<section class="panel">
+  <h3>Linked from</h3>
+  <div class="backlinks">
+    {{range .}}
+    <a class="backlink" href="{{.URL}}">
+      <span class="backlink-title">{{.Title}}</span>
+      <span class="muted small">{{.Subtitle}}</span>
+    </a>
+    {{end}}
+  </div>
+</section>
+{{end}}
+{{end}}
+
+{{define "doc_tree"}}
+{{range .}}
+<a class="doc-row" href="{{.URL}}" style="padding-left:calc(0.8rem + {{.Depth}}rem)">
+  <span class="doc-row-title">{{if .Pinned}}◉{{else}}▸{{end}} {{.Title}}</span>
+  <span class="doc-row-meta">
+    {{if .ProjectName}}<span class="badge">{{.ProjectName}}</span>{{end}}
+    <span class="muted small">{{relTime .UpdatedAt}}</span>
+  </span>
+</a>
+{{else}}
+<p class="muted">No docs yet.</p>
+{{end}}
+{{end}}
+
+{{define "priority_select"}}
+<select name="priority">
+  <option value="0">No priority</option>
+  <option value="1">Low</option>
+  <option value="2">Medium</option>
+  <option value="3">High</option>
+  <option value="4">Urgent</option>
+</select>
+{{end}}

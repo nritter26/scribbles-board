@@ -1,0 +1,145 @@
+{{define "content"}}
+{{with .Data}}
+<div class="crumbs">
+  {{if .Project}}<a href="/projects/{{.Project.Key}}">{{.Project.Name}}</a>{{else}}<a href="/inbox">Inbox</a>{{end}} / <span>{{.Item.Key}}</span>
+</div>
+<div class="page-head item-head">
+  <div>
+    <div class="head-meta">
+      <span class="card-key big">{{.Item.Key}}</span>
+      {{if .Item.StateName}}<span class="badge">{{.Item.StateName}}</span>{{end}}
+      {{if .Item.PriorityClass}}<span class="prio {{.Item.PriorityClass}}">{{.Item.PriorityLabel}}</span>{{end}}
+      {{if .Item.DueLabel}}<span class="due {{.Item.DueClass}}">◷ {{.Item.DueLabel}}</span>{{end}}
+      {{if .Item.CompletedAt}}<span class="badge done">completed</span>{{end}}
+    </div>
+    <h1>{{.Item.Title}}</h1>
+    {{if .Item.Labels}}<div class="labels">{{range .Item.Labels}}<span class="label" style="--label:{{.Color}}">{{.Name}}</span>{{end}}</div>{{end}}
+  </div>
+  <div class="head-actions">
+    <button class="btn" data-open-edit>✎ Edit</button>
+    {{if not .Item.CompletedAt}}
+    <form method="post" action="/items/{{.Item.ID}}/complete" class="inline"><button class="btn ghost">✓ Complete</button></form>
+    {{end}}
+    <form method="post" action="/items/{{.Item.ID}}/delete" class="inline" onsubmit="return confirm('Move this item to trash?')">
+      <input type="hidden" name="return_to" value="{{.ReturnTo}}">
+      <button class="btn ghost danger">⌫ Delete</button>
+    </form>
+  </div>
+</div>
+
+<div class="item-layout">
+  <div class="item-main">
+    <section class="panel prose-panel">
+      {{if .Item.BodyHTML}}<div class="prose">{{.Item.BodyHTML}}</div>{{else}}<p class="muted">No description yet. Press Edit to add markdown.</p>{{end}}
+    </section>
+
+    <section class="panel" id="comments">
+      <div class="panel-head"><h2>Comments</h2><span class="pill">{{len .Comments}}</span></div>
+      {{range .Comments}}
+      <article class="comment">
+        <div class="comment-head">
+          <span class="muted small">{{relTime .CreatedAt}}</span>
+          <form method="post" action="/items/{{$.Data.Item.ID}}/comments/{{.ID}}/delete" class="inline" onsubmit="return confirm('Delete comment?')">
+            <button class="icon-btn danger" title="Delete comment">×</button>
+          </form>
+        </div>
+        <div class="prose">{{.BodyHTML}}</div>
+      </article>
+      {{else}}
+      <p class="muted">No comments yet.</p>
+      {{end}}
+      <form method="post" action="/items/{{.Item.ID}}/comments" class="stack comment-form">
+        <textarea name="body" rows="3" placeholder="Add a comment (markdown, images supported)"></textarea>
+        <button class="btn primary small" type="submit">Comment</button>
+      </form>
+    </section>
+  </div>
+
+  <aside class="item-side">
+    <section class="panel">
+      <h3>Details</h3>
+      <dl class="meta-list">
+        <dt>State</dt><dd>{{if .Item.StateName}}{{.Item.StateName}}{{else}}Inbox{{end}}</dd>
+        <dt>Priority</dt><dd>{{.Item.PriorityLabel}}</dd>
+        <dt>Due</dt><dd>{{if .Item.DueLabel}}{{.Item.DueLabel}}{{else}}—{{end}}</dd>
+        <dt>Project</dt><dd>{{if .Project}}<a href="/projects/{{.Project.Key}}">{{.Project.Key}}</a>{{else}}Inbox{{end}}</dd>
+        {{if .Parent}}<dt>Parent</dt><dd><a href="{{.Parent.URL}}">{{.Parent.Key}}</a></dd>{{end}}
+        <dt>Created</dt><dd class="muted small">{{relTime .Item.CreatedAt}}</dd>
+        <dt>Updated</dt><dd class="muted small">{{relTime .Item.UpdatedAt}}</dd>
+        {{if .Item.CompletedAt}}<dt>Completed</dt><dd class="muted small">{{relTime (derefStr .Item.CompletedAt)}}</dd>{{end}}
+      </dl>
+    </section>
+
+    {{if .Children}}
+    <section class="panel">
+      <h3>Sub-tasks</h3>
+      {{range .Children}}{{template "compact_item" .}}{{end}}
+    </section>
+    {{end}}
+
+    {{if .Item.ChecklistTotal}}
+    <section class="panel">
+      <h3>Checklist</h3>
+      <div class="check-big">
+        <div class="check-bar"><span style="width:{{.Item.Percent}}%"></span></div>
+        <span>{{.Item.ChecklistDone}} / {{.Item.ChecklistTotal}}</span>
+      </div>
+    </section>
+    {{end}}
+
+    {{template "linked_from" .Backlinks}}
+  </aside>
+</div>
+
+<dialog id="edit-item" class="dialog wide-dialog">
+  <form method="post" action="/items/{{.Item.ID}}" class="dialog-form">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <h2>Edit {{.Item.Key}}</h2>
+    <label>Title <input name="title" value="{{.Item.Title}}" required autocomplete="off"></label>
+    <label>Description
+      <textarea name="body" rows="10" class="md-editor" data-preview="#item-preview" placeholder="Markdown. Paste or drop images to upload.">{{.Item.Body}}</textarea>
+    </label>
+    <div class="preview prose" id="item-preview"><p class="muted small">Preview renders here.</p></div>
+    <div class="form-row">
+      {{if .States}}
+      <label>State
+        <select name="state_id">
+          {{range .States}}<option value="{{.ID}}" {{if eq (deref $.Data.Item.StateID) .ID}}selected{{end}}>{{.Name}}</option>{{end}}
+        </select>
+      </label>
+      {{end}}
+      <label>Priority
+        <select name="priority">
+          <option value="0" {{if eq .Item.Priority 0}}selected{{end}}>No priority</option>
+          <option value="1" {{if eq .Item.Priority 1}}selected{{end}}>Low</option>
+          <option value="2" {{if eq .Item.Priority 2}}selected{{end}}>Medium</option>
+          <option value="3" {{if eq .Item.Priority 3}}selected{{end}}>High</option>
+          <option value="4" {{if eq .Item.Priority 4}}selected{{end}}>Urgent</option>
+        </select>
+      </label>
+      <label>Due date <input type="date" name="due_date" value="{{derefStr .Item.DueDate}}"></label>
+    </div>
+    <div class="form-row">
+      <label>Parent task
+        <select name="parent_id">
+          <option value="">None</option>
+          {{range .AllItems}}<option value="{{.ID}}" {{if eq (deref $.Data.Item.ParentID) .ID}}selected{{end}}>{{.Key}} · {{.Title}}</option>{{end}}
+        </select>
+      </label>
+    </div>
+    {{if .Labels}}
+    <fieldset class="labels-picker">
+      <legend>Labels</legend>
+      {{range .Labels}}
+      <label class="check"><input type="checkbox" name="label_ids" value="{{.ID}}" {{if hasLabel $.Data.Item.Labels .ID}}checked{{end}}> <span class="label" style="--label:{{.Color}}">{{.Name}}</span></label>
+      {{end}}
+    </fieldset>
+    {{end}}
+    <div class="dialog-actions">
+      <button type="button" class="btn ghost" data-close-dialog>Cancel</button>
+      <button type="submit" class="btn primary">Save changes</button>
+    </div>
+  </form>
+</dialog>
+{{end}}
+{{end}}

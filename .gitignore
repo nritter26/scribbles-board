@@ -1,0 +1,10 @@
+data/
+*.db
+*.db-wal
+*.db-shm
+bin/
+tmp/
+.env.local
+.DS_Store
+*.swp
+*.kate-swp

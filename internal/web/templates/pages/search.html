@@ -1,0 +1,34 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div><h1>Search</h1><p class="muted">Full-text search across every task and doc.</p></div>
+</div>
+<form class="search-form" method="get" action="/search">
+  <input type="search" name="q" value="{{.Query}}" placeholder="Search tasks and docs…" autofocus autocomplete="off">
+  <button class="btn primary" type="submit">Search</button>
+</form>
+
+{{if .Query}}
+<div class="panel">
+  <div class="panel-head"><h2>Results for “{{.Query}}”</h2><span class="pill">{{len .Hits}}</span></div>
+  <div class="search-results">
+    {{range .Hits}}
+    <a class="search-hit" href="{{.URL}}">
+      <span class="badge">{{.Kind}}</span>
+      <span class="search-hit-body">
+        <span class="search-hit-title">{{.Title}}</span>
+        <span class="search-hit-snippet">{{.Snippet}}</span>
+      </span>
+    </a>
+    {{else}}
+    <p class="muted">No matches. Try a shorter or different word.</p>
+    {{end}}
+  </div>
+</div>
+{{else}}
+<div class="panel">
+  <p class="muted">Search uses SQLite FTS5 trigram indexes over titles and bodies. Queries of one or two characters fall back to prefix matching.</p>
+</div>
+{{end}}
+{{end}}
+{{end}}

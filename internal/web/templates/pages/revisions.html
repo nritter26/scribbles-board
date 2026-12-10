@@ -1,0 +1,21 @@
+{{define "content"}}
+{{with .Data}}
+<div class="crumbs"><a href="/docs">Docs</a> / <a href="/docs/{{.Doc.ID}}">{{.Doc.Title}}</a> / <span>History</span></div>
+<div class="page-head">
+  <div><h1>Revision history</h1><p class="muted">{{.Doc.Title}} · {{len .Revs}} revisions</p></div>
+  <div class="head-actions"><a class="btn ghost" href="/docs/{{.Doc.ID}}">← Back to doc</a></div>
+</div>
+{{range .Revs}}
+<details class="panel revision">
+  <summary>
+    <span class="revision-time">{{relTime .CreatedAt}}</span>
+    <span>{{.Title}}</span>
+    <span class="muted small">{{len .Body}} chars</span>
+  </summary>
+  <div class="prose">{{.BodyHTML}}</div>
+</details>
+{{else}}
+<div class="panel"><p class="muted">No revisions have been saved yet. Revisions are throttled to one per minute.</p></div>
+{{end}}
+{{end}}
+{{end}}

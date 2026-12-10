@@ -1,0 +1,79 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div><h1>Settings</h1><p class="muted">Appearance, integrations and runtime information.</p></div>
+</div>
+
+<section class="panel">
+  <div class="panel-head"><h2>Theme</h2><span class="pill">{{.Current}}</span></div>
+  <p class="muted">Seven curated white / black / red themes plus a fully custom palette. The default is Midnight with a #0D0B1A background.</p>
+  <div class="theme-grid">
+    {{range .Themes}}
+    <form method="post" action="/settings/theme" class="theme-card {{if eq .Name $.Data.Current}}current{{end}}">
+      <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+      <input type="hidden" name="theme" value="{{.Name}}">
+      <div class="theme-swatches">
+        {{range .Swatch}}<span style="background:{{.}}"></span>{{end}}
+      </div>
+      <div class="theme-meta">
+        <span class="theme-name">{{.Label}}</span>
+        <span class="muted small">{{if .IsDark}}dark{{else}}light{{end}}</span>
+      </div>
+      <button class="btn small {{if eq .Name $.Data.Current}}primary{{end}}" type="submit">{{if eq .Name $.Data.Current}}Active{{else}}Apply{{end}}</button>
+    </form>
+    {{end}}
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>Custom theme</h2></div>
+  <form method="post" action="/settings/theme" class="custom-theme-form">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <input type="hidden" name="theme" value="custom">
+    <div class="color-grid">
+      <label>Background <input type="color" name="bg" value="{{.Custom.BG}}"></label>
+      <label>Sidebar <input type="color" name="sidebar" value="{{.Custom.Sidebar}}"></label>
+      <label>Surface <input type="color" name="surface" value="{{.Custom.Surface}}"></label>
+      <label>Surface 2 <input type="color" name="surface2" value="{{.Custom.Surface2}}"></label>
+      <label>Border <input type="color" name="border" value="{{.Custom.Border}}"></label>
+      <label>Text <input type="color" name="text" value="{{.Custom.Text}}"></label>
+      <label>Muted text <input type="color" name="muted" value="{{.Custom.Muted}}"></label>
+      <label>Accent <input type="color" name="accent" value="{{.Custom.Accent}}"></label>
+      <label>Accent 2 <input type="color" name="accent2" value="{{.Custom.Accent2}}"></label>
+    </div>
+    <div class="editor-actions">
+      <button type="submit" class="btn primary">Save custom theme</button>
+      <button type="submit" class="btn ghost" formaction="/settings/theme/reset">Reset to Midnight</button>
+    </div>
+  </form>
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>Labels</h2><span class="pill">{{len .Labels}}</span></div>
+  <p class="muted">Labels are shared across projects and can be attached to items from the item editor.</p>
+  <div class="labels">
+    {{range .Labels}}<span class="label" style="--label:{{.Color}}">{{.Name}}</span>{{end}}
+    {{if not .Labels}}<span class="muted small">No labels yet.</span>{{end}}
+  </div>
+  <form method="post" action="/labels" class="form-row" style="margin-top:0.8rem">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <label class="grow">Name <input name="name" placeholder="bug" required autocomplete="off"></label>
+    <label>Color <input type="color" name="color" value="#E5374B"></label>
+    <div><button class="btn primary" type="submit">Add label</button></div>
+  </form>
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>Runtime</h2></div>
+  <dl class="meta-list settings-meta">
+    <dt>Version</dt><dd>{{.Version}}</dd>
+    <dt>Database</dt><dd class="mono">{{.DBPath}}</dd>
+    <dt>Upload storage</dt><dd>{{.StorageKind}}</dd>
+    <dt>Max upload</dt><dd>{{.MaxUploadMB}} MB</dd>
+    <dt>Web login</dt><dd>{{if .AuthEnabled}}enabled{{else}}disabled (BOARD_PASSWORD_HASH not set){{end}}</dd>
+    <dt>JSON API</dt><dd>{{if .APIEnabled}}enabled{{else}}disabled (BOARD_API_TOKEN not set){{end}}</dd>
+    <dt>GitHub</dt><dd>{{if .GitHubConfigured}}token configured{{else}}no GITHUB_TOKEN — repo picker disabled{{end}}</dd>
+  </dl>
+</section>
+{{end}}
+{{end}}

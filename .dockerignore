@@ -1,0 +1,16 @@
+.git
+.gitignore
+.env
+.env.*
+data
+*.db
+*.db-wal
+*.db-shm
+tmp
+bin
+Dockerfile
+docker-compose.yml
+litestream.yml
+garage.toml
+README.md
+task.md

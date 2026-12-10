@@ -1,0 +1,16 @@
+{{define "content"}}
+{{with .Data}}
+<div class="login-card">
+  <div class="login-brand"><span class="brand-mark">M</span><span class="brand-name">MOSCOVY</span></div>
+  <p class="muted">Sign in to your board.</p>
+  {{if .Error}}<div class="flash error">{{.Error}}</div>{{end}}
+  <form method="post" action="/login" class="stack">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <input type="hidden" name="next" value="{{.Next}}">
+    <label>Password <input type="password" name="password" required autofocus autocomplete="current-password"></label>
+    <button class="btn primary wide" type="submit">Sign in</button>
+  </form>
+  <p class="muted small">Single-user, self-hosted. Password comes from <code>BOARD_PASSWORD_HASH</code>.</p>
+</div>
+{{end}}
+{{end}}

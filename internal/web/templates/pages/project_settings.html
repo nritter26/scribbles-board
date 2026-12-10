@@ -1,0 +1,53 @@
+{{define "content"}}
+{{with .Data}}
+<div class="crumbs"><a href="/">Projects</a> / <a href="/projects/{{.Project.Key}}">{{.Project.Key}}</a> / <span>Settings</span></div>
+<div class="page-head">
+  <div><h1>{{.Project.Name}} settings</h1><p class="muted">{{.Project.Key}}</p></div>
+  <div class="head-actions"><a class="btn ghost" href="/projects/{{.Project.Key}}">← Board</a></div>
+</div>
+
+<section class="panel">
+  <h2>General</h2>
+  <form method="post" action="/projects/{{.Project.Key}}/settings" class="stack">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <label>Name <input name="name" value="{{.Project.Name}}" required></label>
+    <label>Description <textarea name="description" rows="2">{{.Project.Description}}</textarea></label>
+    <label class="check"><input type="checkbox" name="archived" value="1" {{if .Project.Archived}}checked{{end}}> Archived</label>
+    <div><button class="btn primary" type="submit">Save project</button></div>
+  </form>
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>GitHub repository</h2>{{if .Project.GitHubFullName}}<a class="badge link" href="{{.Project.GitHubHTMLURL}}" target="_blank" rel="noopener">{{.Project.GitHubFullName}}</a>{{end}}</div>
+  {{if .GitHubError}}<div class="flash error">{{.GitHubError}}</div>{{end}}
+  {{if .GitHubConfigured}}
+  <form method="post" action="/projects/{{.Project.Key}}/repo" class="stack">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <label>Repository
+      <select name="repo">
+        <option value="">Choose a repository…</option>
+        {{range .Repos}}
+        <option value="{{.ID}}|{{.FullName}}|{{.HTMLURL}}" {{if .Selected}}selected{{end}}>{{.FullName}}{{if .Private}} (private){{end}}</option>
+        {{end}}
+      </select>
+    </label>
+    <div class="row-actions">
+      <button class="btn primary" type="submit">Link repository</button>
+      <button class="btn" type="submit" formaction="/projects/{{.Project.Key}}/repos/refresh">Refresh repo list</button>
+      {{if .Project.GitHubRepoID}}<button class="btn ghost danger" type="submit" formaction="/projects/{{.Project.Key}}/repo/clear">Unlink</button>{{end}}
+    </div>
+  </form>
+  {{else}}
+  <p class="muted">Set <code>GITHUB_TOKEN</code> (fine-grained, read-only repository metadata) in the environment to enable the repository picker.</p>
+  {{end}}
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>States</h2></div>
+  <div class="state-list">
+    {{range .States}}<span class="badge">{{.Name}} <span class="muted">· {{.Group}}</span></span>{{end}}
+  </div>
+  <p class="muted small">Default states are created with every project: Backlog, Todo, In Progress and Done.</p>
+</section>
+{{end}}
+{{end}}

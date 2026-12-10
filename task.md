@@ -1,4 +1,4 @@
-I want you to build a kanban style board just like plane but using golang 
+I want you to build a kanban style board just like plane but using golang the name is Moscovy
 
 # Board: Spec
 
@@ -337,4 +337,8 @@ Notes:
 
 ---
 
-Complete all the tasks here make a full audit and be sure to commit
+also add dark theme and use this as BG #0D0B1A and prioritize White Black and red blend it all in together make at least 7 theme to choose from or customizable one where user can edit the app's color setup
+
+be sure that what is .env goes into env and for github fine grain token just leave the slot on the .env blank for that I will fill it later 
+
+Complete all the tasks here make a full audit and be sure to commit and make the docker file and docker compose too this will be deployed on portainer

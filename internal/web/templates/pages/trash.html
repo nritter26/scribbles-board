@@ -1,0 +1,43 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div><h1>Trash</h1><p class="muted">Soft-deleted items and docs can be restored or permanently removed.</p></div>
+</div>
+
+<section class="panel">
+  <div class="panel-head"><h2>Items</h2><span class="pill">{{len .Items}}</span></div>
+  {{range .Items}}
+  <div class="trash-row">
+    <div>
+      <div class="muted small">{{.Key}} · deleted {{relTime (derefStr .DeletedAt)}}</div>
+      <div class="row-title">{{.Title}}</div>
+    </div>
+    <div class="row-actions">
+      <form method="post" action="/trash/item/{{.ID}}/restore" class="inline"><button class="btn small">Restore</button></form>
+      <form method="post" action="/trash/item/{{.ID}}/purge" class="inline" onsubmit="return confirm('Permanently delete this item?')"><button class="btn small ghost danger">Delete forever</button></form>
+    </div>
+  </div>
+  {{else}}
+  <p class="muted">No deleted items.</p>
+  {{end}}
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>Docs</h2><span class="pill">{{len .Docs}}</span></div>
+  {{range .Docs}}
+  <div class="trash-row">
+    <div>
+      <div class="muted small">Doc · deleted {{relTime (derefStr .DeletedAt)}}</div>
+      <div class="row-title">{{.Title}}</div>
+    </div>
+    <div class="row-actions">
+      <form method="post" action="/trash/doc/{{.ID}}/restore" class="inline"><button class="btn small">Restore</button></form>
+      <form method="post" action="/trash/doc/{{.ID}}/purge" class="inline" onsubmit="return confirm('Permanently delete this doc?')"><button class="btn small ghost danger">Delete forever</button></form>
+    </div>
+  </div>
+  {{else}}
+  <p class="muted">No deleted docs.</p>
+  {{end}}
+</section>
+{{end}}
+{{end}}

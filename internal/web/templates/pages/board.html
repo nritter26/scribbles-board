@@ -1,0 +1,83 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div>
+    <div class="crumbs"><a href="/">Projects</a> / <span>{{.Project.Key}}</span></div>
+    <h1>{{.Project.Name}} <span class="key-badge">{{.Project.Key}}</span></h1>
+    {{if .Project.Description}}<p class="muted">{{.Project.Description}}</p>{{end}}
+    <div class="head-meta">
+      <span class="muted small">{{.Done}}/{{.Total}} done</span>
+      {{if .Project.GitHubFullName}}<a class="badge link" href="{{.Project.GitHubHTMLURL}}" target="_blank" rel="noopener">⌘ {{.Project.GitHubFullName}}</a>{{end}}
+    </div>
+  </div>
+  <div class="head-actions">
+    <a class="btn ghost" href="/projects/{{.Project.Key}}/list">≡ List</a>
+    <a class="btn ghost" href="/projects/{{.Project.Key}}/settings">⚙ Settings</a>
+    <button class="btn primary" data-open-task>+ New task</button>
+  </div>
+</div>
+
+{{if .Archived}}
+<div class="banner">
+  This project is archived. Its board is read-only in spirit but still editable.
+  <form method="post" action="/projects/{{.Project.Key}}/archive" class="inline"><button class="btn small ghost">Restore project</button></form>
+</div>
+{{end}}
+
+<div class="board" data-board data-project="{{.Project.Key}}">
+  {{range .Columns}}
+  <section class="column" data-column>
+    <header class="column-head">
+      <span class="state-name">{{.State.Name}}</span>
+      <span class="pill">{{len .Items}}</span>
+      <button class="icon-btn" data-add-task data-state="{{.State.ID}}" title="Add to {{.State.Name}}">+</button>
+    </header>
+    <div class="card-list" data-state-id="{{.State.ID}}">
+      {{range .Items}}{{template "card" .}}{{end}}
+      {{if not .Items}}<p class="column-empty">Drop cards here</p>{{end}}
+    </div>
+  </section>
+  {{end}}
+</div>
+
+<dialog id="task-dialog" class="dialog">
+  <form method="post" action="/items" class="dialog-form">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <input type="hidden" name="project_id" value="{{.Project.ID}}">
+    <input type="hidden" name="return_to" value="/projects/{{.Project.Key}}">
+    <h2>New task in {{.Project.Key}}</h2>
+    <label>Title <input name="title" required autofocus autocomplete="off" placeholder="What needs to be done?"></label>
+    <label>Notes <textarea name="body" rows="4" placeholder="Markdown supported"></textarea></label>
+    <div class="form-row">
+      <label>State
+        <select name="state_id" id="task-state">
+          {{range $i, $s := .States}}<option value="{{$s.ID}}" {{if eq $i 0}}selected{{end}}>{{$s.Name}}</option>{{end}}
+        </select>
+      </label>
+      <label>Priority
+        <select name="priority">
+          <option value="0">No priority</option>
+          <option value="1">Low</option>
+          <option value="2">Medium</option>
+          <option value="3">High</option>
+          <option value="4">Urgent</option>
+        </select>
+      </label>
+      <label>Due date <input type="date" name="due_date"></label>
+    </div>
+    {{if .Labels}}
+    <fieldset class="labels-picker">
+      <legend>Labels</legend>
+      {{range .Labels}}
+      <label class="check"><input type="checkbox" name="label_ids" value="{{.ID}}"> <span class="label" style="--label:{{.Color}}">{{.Name}}</span></label>
+      {{end}}
+    </fieldset>
+    {{end}}
+    <div class="dialog-actions">
+      <button type="button" class="btn ghost" data-close-dialog>Cancel</button>
+      <button type="submit" class="btn primary">Create task</button>
+    </div>
+  </form>
+</dialog>
+{{end}}
+{{end}}

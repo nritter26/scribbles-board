@@ -1,0 +1,15 @@
+{{define "palette_results"}}
+{{range $i, $e := .Entries}}
+<a class="palette-item {{if eq $i 0}}selected{{end}}" href="{{$e.URL}}" data-index="{{$i}}">
+  <span class="palette-kind kind-{{$e.Kind}}">
+    {{if eq $e.Kind "project"}}▦{{else if eq $e.Kind "doc"}}▤{{else if eq $e.Kind "create"}}+{{else if eq $e.Kind "nav"}}→{{else if eq $e.Kind "search"}}⌕{{else}}▣{{end}}
+  </span>
+  <span class="palette-text">
+    <span class="palette-title">{{$e.Title}}</span>
+    <span class="palette-sub">{{$e.Subtitle}}</span>
+  </span>
+</a>
+{{else}}
+<p class="palette-empty">No matches. Try another word.</p>
+{{end}}
+{{end}}

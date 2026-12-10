@@ -1,0 +1,64 @@
+{{define "content"}}
+{{with .Data}}
+<div class="crumbs">
+  <a href="/docs">Docs</a>{{if .Project}} / <a href="/projects/{{.Project.Key}}">{{.Project.Name}}</a>{{end}} / <span>{{.Doc.Title}}</span>
+</div>
+<div class="page-head">
+  <div>
+    <div class="head-meta">
+      {{if .Doc.Pinned}}<span class="badge">◉ Pinned</span>{{end}}
+      {{if .Project}}<a class="badge link" href="/projects/{{.Project.Key}}">{{.Project.Key}}</a>{{else}}<span class="badge">Global</span>{{end}}
+      <span class="muted small">Updated {{relTime .Doc.UpdatedAt}}</span>
+    </div>
+    <h1>{{.Doc.Title}}</h1>
+  </div>
+  <div class="head-actions">
+    <a class="btn" href="/docs/{{.Doc.ID}}/edit">✎ Edit</a>
+    <form method="post" action="/docs/{{.Doc.ID}}/pin" class="inline"><button class="btn ghost">{{if .Doc.Pinned}}Unpin{{else}}Pin{{end}}</button></form>
+    <a class="btn ghost" href="/docs/{{.Doc.ID}}/revisions">History ({{len .Revisions}})</a>
+    <form method="post" action="/docs/{{.Doc.ID}}/delete" class="inline" onsubmit="return confirm('Move this doc to trash?')"><button class="btn ghost danger">⌫ Delete</button></form>
+  </div>
+</div>
+
+<div class="item-layout">
+  <div class="item-main">
+    <section class="panel prose-panel">
+      {{if .Doc.BodyHTML}}<div class="prose">{{.Doc.BodyHTML}}</div>{{else}}<p class="muted">This doc is empty. Press Edit to start writing.</p>{{end}}
+    </section>
+
+    {{if .Children}}
+    <section class="panel">
+      <div class="panel-head"><h2>Child docs</h2></div>
+      <div class="doc-list">
+        {{range .Children}}
+        <a class="doc-row" href="/docs/{{.ID}}"><span class="doc-row-title">▸ {{.Title}}</span><span class="muted small">{{relTime .UpdatedAt}}</span></a>
+        {{end}}
+      </div>
+    </section>
+    {{end}}
+
+    <section class="panel">
+      <div class="panel-head"><h2>Revision history</h2><a class="btn small ghost" href="/docs/{{.Doc.ID}}/revisions">View all</a></div>
+      {{range .Revisions}}
+        <div class="revision-row"><span class="muted small">{{relTime .CreatedAt}}</span> <span>{{.Title}}</span></div>
+      {{else}}
+      <p class="muted">No revisions yet. One is saved per minute at most.</p>
+      {{end}}
+    </section>
+  </div>
+
+  <aside class="item-side">
+    <section class="panel">
+      <h3>Details</h3>
+      <dl class="meta-list">
+        <dt>Scope</dt><dd>{{if .Project}}{{.Project.Name}}{{else}}Global doc{{end}}</dd>
+        <dt>Parent</dt><dd>{{if .Doc.ParentTitle}}{{.Doc.ParentTitle}}{{else}}—{{end}}</dd>
+        <dt>Created</dt><dd class="muted small">{{relTime .Doc.CreatedAt}}</dd>
+        <dt>Updated</dt><dd class="muted small">{{relTime .Doc.UpdatedAt}}</dd>
+      </dl>
+    </section>
+    {{template "linked_from" .Backlinks}}
+  </aside>
+</div>
+{{end}}
+{{end}}

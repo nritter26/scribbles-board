@@ -1,0 +1,59 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div>
+    <h1>Inbox</h1>
+    <p class="muted">Captured items without a project. Triage them into a board when you are ready.</p>
+  </div>
+  <div class="head-actions"><button class="btn primary" data-open-task>+ Capture</button></div>
+</div>
+
+<div class="inbox-layout">
+  <section class="panel">
+    <h2>Quick capture</h2>
+    <form method="post" action="/capture" class="stack">
+      <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+      <input type="hidden" name="return_to" value="/inbox">
+      <label>Title <input name="title" required autofocus placeholder="fix nginx config"></label>
+      <label>Notes <textarea name="body" rows="3" placeholder="Optional markdown"></textarea></label>
+      <button class="btn primary" type="submit">Capture to inbox</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Captured</h2><span class="pill">{{len .Items}}</span></div>
+    <div class="inbox-list">
+      {{range .Items}}
+      <article class="inbox-item">
+        <div>
+          <div class="card-top"><span class="card-key">{{.Key}}</span>{{if .CompletedAt}}<span class="badge done">done</span>{{end}}</div>
+          <a class="card-title" href="{{.URL}}">{{.Title}}</a>
+          <div class="muted small">{{relTime .UpdatedAt}}{{if .DueLabel}} · {{.DueLabel}}{{end}}</div>
+        </div>
+        <div class="row-actions">
+          {{if not .CompletedAt}}<form method="post" action="/items/{{.ID}}/complete" class="inline"><button class="icon-btn ok" title="Complete">✓</button></form>{{end}}
+          <form method="post" action="/items/{{.ID}}/delete" class="inline" onsubmit="return confirm('Move to trash?')"><button class="icon-btn danger" title="Delete">×</button></form>
+        </div>
+      </article>
+      {{else}}
+      <p class="muted">Inbox is empty. Use the quick capture box or <kbd>board add</kbd> from the terminal.</p>
+      {{end}}
+    </div>
+  </section>
+</div>
+
+<dialog id="task-dialog" class="dialog">
+  <form method="post" action="/items" class="dialog-form">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <input type="hidden" name="return_to" value="/inbox">
+    <h2>Capture a task</h2>
+    <label>Title <input name="title" required autofocus autocomplete="off"></label>
+    <label>Notes <textarea name="body" rows="3"></textarea></label>
+    <div class="dialog-actions">
+      <button type="button" class="btn ghost" data-close-dialog>Cancel</button>
+      <button type="submit" class="btn primary">Add to inbox</button>
+    </div>
+  </form>
+</dialog>
+{{end}}
+{{end}}

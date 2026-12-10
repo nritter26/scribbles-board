@@ -1,0 +1,74 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div>
+    <h1>Dashboard</h1>
+    <p class="muted">{{.TodayDate}} · {{.OpenCount}} open {{if eq .OpenCount 1}}task{{else}}tasks{{end}}</p>
+  </div>
+  <div class="head-actions">
+    <button class="btn" data-open-task>+ New task</button>
+    <button class="btn primary" data-open-project>+ New project</button>
+  </div>
+</div>
+
+<div class="dash-grid">
+  <section class="panel">
+    <div class="panel-head"><h2>Today</h2><span class="pill">{{len .Today}}</span></div>
+    {{range .Today}}{{template "compact_item" .}}{{else}}<p class="muted">Nothing due today. Enjoy the calm.</p>{{end}}
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Due soon</h2><span class="pill">{{len .DueSoon}}</span></div>
+    {{range .DueSoon}}{{template "compact_item" .}}{{else}}<p class="muted">No upcoming due dates.</p>{{end}}
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Pinned docs</h2></div>
+    {{range .Pinned}}
+    <a class="compact-item" href="/docs/{{.ID}}"><span class="compact-key">◉</span><span class="compact-title">{{.Title}}</span></a>
+    {{else}}<p class="muted">Pin a doc from its page to keep it here.</p>{{end}}
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Projects</h2></div>
+    <div class="project-grid">
+      {{range .Projects}}
+      <a class="project-card" href="{{.URL}}">
+        <div class="project-card-head"><span class="project-key">{{.Project.Key}}</span><span class="muted small">{{.Open}} open</span></div>
+        <div class="project-card-name">{{.Project.Name}}</div>
+        <div class="mini-bar"><span style="width:{{if .Total}}{{pct .Done .Total}}{{else}}0{{end}}%"></span></div>
+        <div class="muted small">{{.Done}}/{{.Total}} done</div>
+      </a>
+      {{else}}
+      <p class="muted">No projects yet. Create your first board.</p>
+      {{end}}
+    </div>
+  </section>
+
+  <section class="panel wide">
+    <div class="panel-head"><h2>Recently updated</h2></div>
+    <div class="two-col-list">
+      {{range .Recent}}{{template "compact_item" .}}{{else}}<p class="muted">No items yet.</p>{{end}}
+    </div>
+  </section>
+</div>
+
+<dialog id="task-dialog" class="dialog">
+  <form method="post" action="/items" class="dialog-form">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <input type="hidden" name="return_to" value="/">
+    <h2>New task</h2>
+    <label>Title <input name="title" required autofocus autocomplete="off" placeholder="What needs to be done?"></label>
+    <label>Notes <textarea name="body" rows="3" placeholder="Markdown supported"></textarea></label>
+    <div class="form-row">
+      <label>Priority {{template "priority_select" .}}</label>
+      <label>Due date <input type="date" name="due_date"></label>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="btn ghost" data-close-dialog>Cancel</button>
+      <button type="submit" class="btn primary">Create task</button>
+    </div>
+  </form>
+</dialog>
+{{end}}
+{{end}}

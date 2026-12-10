@@ -1,0 +1,13 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div><h1>Docs</h1><p class="muted">Markdown docs with nesting, wiki links and backlinks.</p></div>
+  <div class="head-actions"><a class="btn primary" href="/docs/new">+ New doc</a></div>
+</div>
+<section class="panel">
+  <div class="doc-list">
+    {{template "doc_tree" .Nodes}}
+  </div>
+</section>
+{{end}}
+{{end}}

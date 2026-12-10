@@ -1,0 +1,46 @@
+{{define "content"}}
+{{with .Data}}
+<div class="crumbs"><a href="/docs">Docs</a> / <span>{{if .IsNew}}New doc{{else}}{{.Doc.Title}}{{end}}</span></div>
+<div class="page-head">
+  <div><h1>{{if .IsNew}}New doc{{else}}Edit doc{{end}}</h1>{{if .Project}}<p class="muted">In {{.Project.Name}}</p>{{end}}</div>
+</div>
+
+<form method="post" action="{{if .IsNew}}/docs{{else}}/docs/{{.Doc.ID}}{{end}}" class="doc-editor-form">
+  <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+  <div class="form-row">
+    <label class="grow">Title <input name="title" value="{{.Doc.Title}}" placeholder="Untitled" required autocomplete="off"></label>
+    {{if .IsNew}}
+    <label>Project
+      <select name="project_id">
+        <option value="">Global doc</option>
+        {{range .Projects}}<option value="{{.ID}}" {{if and $.Data.Doc.ProjectID (eq (deref $.Data.Doc.ProjectID) .ID)}}selected{{end}}>{{.Name}} ({{.Key}})</option>{{end}}
+      </select>
+    </label>
+    {{end}}
+    <label>Parent doc
+      <select name="parent_id">
+        <option value="">None (top level)</option>
+        {{range .AllDocs}}<option value="{{.ID}}" {{if and $.Data.Doc.ParentID (eq (deref $.Data.Doc.ParentID) .ID)}}selected{{end}}>{{.Title}}</option>{{end}}
+      </select>
+    </label>
+    <label class="check inline-check"><input type="checkbox" name="pinned" value="1" {{if .Doc.Pinned}}checked{{end}}> Pin in sidebar</label>
+  </div>
+
+  <div class="editor-split">
+    <div class="editor-pane">
+      <div class="editor-head"><span>Markdown</span><span class="muted small">Paste or drop images · [[Doc title]] wiki links · BOARD-42 item links</span></div>
+      <textarea name="body" rows="24" class="md-editor" data-preview="#doc-preview" placeholder="# Heading&#10;&#10;Write markdown here…">{{.Doc.Body}}</textarea>
+    </div>
+    <div class="editor-pane preview-pane">
+      <div class="editor-head"><span>Preview</span></div>
+      <div class="prose" id="doc-preview"><p class="muted small">Live preview renders here.</p></div>
+    </div>
+  </div>
+
+  <div class="editor-actions">
+    <a class="btn ghost" href="{{if .IsNew}}/docs{{else}}/docs/{{.Doc.ID}}{{end}}">Cancel</a>
+    <button class="btn primary" type="submit">{{if .IsNew}}Create doc{{else}}Save doc{{end}}</button>
+  </div>
+</form>
+{{end}}
+{{end}}

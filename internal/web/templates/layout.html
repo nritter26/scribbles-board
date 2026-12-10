@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en" data-theme="{{.Theme.Name}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · Moscovy</title>
+<meta name="theme-color" content="{{index .Theme.Vars "bg"}}">
+<meta name="csrf-token" content="{{.CSRF}}">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/static/app.css">
+<style>{{.Theme.Inline}}</style>
+<script src="/static/htmx.min.js" defer></script>
+<script src="/static/Sortable.min.js" defer></script>
+<script src="/static/app.js" defer></script>
+</head>
+<body hx-headers='{"X-CSRF-Token":"{{.CSRF}}"}' data-page="{{.Path}}">
+{{if .Minimal}}
+<main class="login-wrap">
+  {{template "content" .}}
+</main>
+{{else}}
+<div class="app">
+  <aside class="sidebar">
+    <a class="brand" href="/">
+      <span class="brand-mark">M</span>
+      <span class="brand-name">MOSCOVY</span>
+    </a>
+    <nav class="nav">
+      <a class="nav-item {{if eq .Path "/"}}active{{end}}" href="/"><span class="nav-icon">◈</span> Dashboard</a>
+      <a class="nav-item {{if eq .Path "/inbox"}}active{{end}}" href="/inbox">
+        <span class="nav-icon">▣</span> Inbox
+        {{if .InboxCount}}<span class="count">{{.InboxCount}}</span>{{end}}
+      </a>
+      <a class="nav-item {{if eq .Path "/docs"}}active{{end}}" href="/docs"><span class="nav-icon">▤</span> Docs</a>
+      <a class="nav-item {{if eq .Path "/search"}}active{{end}}" href="/search"><span class="nav-icon">⌕</span> Search</a>
+    </nav>
+
+    <div class="side-section">
+      <div class="side-heading">
+        <span>Projects</span>
+        <button class="icon-btn" data-open-project title="New project" aria-label="New project">+</button>
+      </div>
+      <div class="side-list">
+        {{range .Projects}}
+        <a class="nav-item project-link {{if eq $.Path (printf "/projects/%s" .Key)}}active{{end}}" href="/projects/{{.Key}}">
+          <span class="project-key">{{.Key}}</span>
+          <span class="project-name">{{.Name}}</span>
+        </a>
+        {{else}}
+        <p class="side-empty">No projects yet</p>
+        {{end}}
+      </div>
+    </div>
+
+    {{if .Pinned}}
+    <div class="side-section">
+      <div class="side-heading"><span>Pinned docs</span></div>
+      <div class="side-list">
+        {{range .Pinned}}
+        <a class="nav-item doc-link {{if eq $.Path (printf "/docs/%d" .ID)}}active{{end}}" href="/docs/{{.ID}}">▸ {{.Title}}</a>
+        {{end}}
+      </div>
+    </div>
+    {{end}}
+
+    <div class="side-bottom">
+      <a class="nav-item {{if eq .Path "/settings"}}active{{end}}" href="/settings">⚙ Settings</a>
+      <a class="nav-item {{if eq .Path "/trash"}}active{{end}}" href="/trash">⌫ Trash</a>
+      {{if .Authed}}
+      <form method="post" action="/logout" class="inline">
+        <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+        <button class="nav-item as-button" type="submit">⏻ Sign out</button>
+      </form>
+      {{end}}
+      <div class="version">v{{.Version}}</div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <button class="mobile-menu" data-toggle-sidebar aria-label="Toggle navigation">☰</button>
+      <form class="topbar-search" method="get" action="/search" role="search">
+        <span>⌕</span>
+        <input id="topbar-q" type="search" name="q" placeholder="Search…" aria-label="Search">
+        <kbd>/</kbd>
+      </form>
+      <button class="palette-btn" data-open-palette aria-label="Open command palette">
+        <span>⌘</span><span class="palette-label">Jump to…</span><kbd>Ctrl K</kbd>
+      </button>
+      <div class="topbar-actions">
+        <form method="post" action="/capture" class="capture-form">
+          <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+          <input type="hidden" name="return_to" value="{{.Path}}">
+          <input type="text" name="title" placeholder="Quick capture…" aria-label="Quick capture" required>
+          <button type="submit" class="btn small">Add</button>
+        </form>
+      </div>
+    </header>
+    <main class="page" id="content">
+      {{if .Flash}}<div class="flash">{{.Flash}}</div>{{end}}
+      {{if .Error}}<div class="flash error">{{.Error}}</div>{{end}}
+      {{template "content" .}}
+    </main>
+  </div>
+</div>
+{{end}}
+
+<div class="palette-overlay" id="palette" hidden>
+  <div class="palette-box" role="dialog" aria-modal="true" aria-label="Command palette">
+    <input id="palette-input" type="text" placeholder="Jump to a task, doc, project or action…" autocomplete="off" spellcheck="false">
+    <div id="palette-results" class="palette-results"></div>
+    <div class="palette-hint"><span>↑↓ move</span><span>↵ open</span><span>esc close</span></div>
+  </div>
+</div>
+
+<dialog id="project-dialog" class="dialog">
+  <form method="post" action="/projects" class="dialog-form">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <h2>New project</h2>
+    <label>Key
+      <input name="key" placeholder="BOARD" required pattern="[A-Za-z][A-Za-z0-9]{1,9}" maxlength="10" autocomplete="off">
+      <small>2–10 letters or digits, used for item numbers like BOARD-42.</small>
+    </label>
+    <label>Name <input name="name" placeholder="My board" required autocomplete="off"></label>
+    <label>Description <textarea name="description" rows="2" placeholder="What is this project about?"></textarea></label>
+    <div class="dialog-actions">
+      <button type="button" class="btn ghost" data-close-dialog>Cancel</button>
+      <button type="submit" class="btn primary">Create project</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="help-dialog" class="dialog">
+  <div class="dialog-form">
+    <h2>Keyboard shortcuts</h2>
+    <div class="shortcut-grid">
+      <div><kbd>Ctrl</kbd> <kbd>K</kbd></div><div>Command palette</div>
+      <div><kbd>j</kbd> / <kbd>k</kbd></div><div>Move between cards or rows</div>
+      <div><kbd>Enter</kbd></div><div>Open focused card</div>
+      <div><kbd>e</kbd></div><div>Edit focused card</div>
+      <div><kbd>x</kbd></div><div>Complete focused card</div>
+      <div><kbd>g</kbd> <kbd>p</kbd></div><div>Go to projects</div>
+      <div><kbd>g</kbd> <kbd>d</kbd></div><div>Go to docs</div>
+      <div><kbd>g</kbd> <kbd>i</kbd></div><div>Go to inbox</div>
+      <div><kbd>/</kbd></div><div>Focus search</div>
+      <div><kbd>?</kbd></div><div>This help</div>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="btn ghost" data-close-dialog>Close</button>
+    </div>
+  </div>
+</dialog>
+</body>
+</html>
