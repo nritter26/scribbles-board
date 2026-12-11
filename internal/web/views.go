@@ -280,6 +280,27 @@ type TrashView struct {
 	Docs  []store.Doc
 }
 
+// NotificationEventView is one subscribable notification kind.
+type NotificationEventView struct {
+	Kind     string
+	Label    string
+	Ntfy     bool
+	Telegram bool
+}
+
+// NotificationsView is the notification settings payload.
+type NotificationsView struct {
+	NtfyEnabled         bool
+	NtfyURL             string
+	NtfyTopic           string
+	NtfyReady           bool
+	TelegramEnabled     bool
+	TelegramChatID      string
+	TelegramTokenMasked string
+	TelegramReady       bool
+	Events              []NotificationEventView
+}
+
 // SettingsView is the settings page payload.
 type SettingsView struct {
 	Themes           []ThemeOption
@@ -293,6 +314,7 @@ type SettingsView struct {
 	MaxUploadMB      int64
 	Version          string
 	Labels           []store.Label
+	Notifications    NotificationsView
 }
 
 // ProjectSettingsView is the project settings payload.

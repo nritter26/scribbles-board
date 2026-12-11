@@ -12,6 +12,7 @@ import (
 
 	"scribbles/internal/fuzzy"
 	"scribbles/internal/github"
+	"scribbles/internal/notify"
 	"scribbles/internal/store"
 )
 
@@ -467,6 +468,19 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	name, _ := s.store.GetSetting(ctx, "theme", "midnight")
 	labels, _ := s.store.ListLabels(ctx)
+	ns := s.notifier.Settings(ctx)
+	notifView := NotificationsView{
+		NtfyEnabled: ns.NtfyEnabled, NtfyURL: ns.NtfyURL, NtfyTopic: ns.NtfyTopic,
+		NtfyReady: ns.NtfyReady(), TelegramEnabled: ns.TelegramEnabled,
+		TelegramChatID: ns.TelegramChatID, TelegramTokenMasked: notify.MaskSecret(ns.TelegramToken),
+		TelegramReady: ns.TelegramReady(),
+	}
+	for _, kind := range notify.DefaultEventKinds {
+		notifView.Events = append(notifView.Events, NotificationEventView{
+			Kind: kind, Label: notify.EventLabels[kind],
+			Ntfy: notify.Subscribes(ns.NtfyEvents, kind), Telegram: notify.Subscribes(ns.TelegramEvents, kind),
+		})
+	}
 	s.render(w, r, "settings", "Settings", SettingsView{
 		Themes:           ThemeOptions(),
 		Current:          name,
@@ -479,6 +493,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		MaxUploadMB:      s.cfg.MaxUploadMB,
 		Version:          s.version,
 		Labels:           labels,
+		Notifications:    notifView,
 	})
 }
 

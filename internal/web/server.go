@@ -366,6 +366,10 @@ func (s *Server) routes() {
 	s.ui("POST /settings/theme", s.handleThemeSave)
 	s.ui("POST /settings/theme/reset", s.handleThemeReset)
 	s.ui("POST /labels", s.handleLabelCreate)
+	s.ui("POST /labels/{id}", s.handleLabelUpdate)
+	s.ui("POST /labels/{id}/delete", s.handleLabelDelete)
+	s.ui("POST /settings/notifications", s.handleNotificationSettings)
+	s.ui("POST /settings/notifications/test", s.handleNotificationTest)
 
 	// Capture.
 	s.ui("POST /capture", s.handleCapture)

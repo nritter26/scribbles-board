@@ -101,7 +101,11 @@ func (s Settings) TelegramReady() bool {
 	return s.TelegramToken != "" && s.TelegramChatID != ""
 }
 
-// Wants reports whether a channel subscribed to kind.
+// Subscribes reports whether an event list includes kind. It is exported for
+// the settings page.
+func Subscribes(events []string, kind string) bool { return wants(events, kind) }
+
+// wants reports whether a channel subscribed to kind.
 func wants(events []string, kind string) bool {
 	for _, e := range events {
 		e = strings.TrimSpace(e)
