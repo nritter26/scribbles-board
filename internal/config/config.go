@@ -65,6 +65,11 @@ type Config struct {
 	// waiting this long with no compatible worker.
 	AlertWorkerOfflineMin int
 	AlertQueuedMin        int
+
+	// Prometheus powers the minimal cluster dashboard. The queries are the
+	// checks taken from cluster-dashboard.md; when the endpoint is unreachable
+	// the page reports that instead of failing.
+	PrometheusURL string
 }
 
 // Load reads configuration from environment variables. Defaults are chosen so
@@ -100,6 +105,7 @@ func Load() Config {
 		LinkWorkers:           linkTemplate("BOARD_LINK_WORKERS"),
 		AlertWorkerOfflineMin: envInt("ALERT_WORKER_OFFLINE_MINUTES", 10),
 		AlertQueuedMin:        envInt("ALERT_QUEUED_MINUTES", 15),
+		PrometheusURL:         externalURL("BOARD_PROMETHEUS_URL", "http://192.168.1.121:9090"),
 	}
 	mb, err := strconv.ParseInt(env("MAX_UPLOAD_MB", "20"), 10, 64)
 	if err != nil || mb <= 0 {
@@ -125,6 +131,40 @@ func (c Config) AI() bool { return c.Mode == "ai" }
 
 // HooksEnabled reports whether the webhook listener should start.
 func (c Config) HooksEnabled() bool { return c.AI() && c.HookListen != "" }
+
+// MLflowBase is the MLflow server root derived from BOARD_LINK_MLFLOW. Both a
+// UI link template ("http://host:5000/#/runs/{run_id}") and a bare base URL
+// ("http://host:5000") work.
+func (c Config) MLflowBase() string { return linkBase(c.LinkMLflow) }
+
+// LokiBase is the Loki API root derived from BOARD_LINK_LOKI. A bare base URL
+// ("http://host:3100") is what the logs page expects.
+func (c Config) LokiBase() string { return linkBase(c.LinkLoki) }
+
+// LinkBase strips placeholders and UI suffixes from a link template, returning
+// the service root. It is exported through Config so the integrations and the
+// page handlers share one rule.
+func linkBase(tpl string) string {
+	tpl = strings.TrimSpace(tpl)
+	if tpl == "" {
+		return ""
+	}
+	if i := strings.Index(tpl, "{"); i > 0 {
+		tpl = tpl[:i]
+	}
+	u, err := url.Parse(tpl)
+	if err != nil || u.Host == "" {
+		return strings.TrimRight(tpl, "/")
+	}
+	// Grafana frontend links (explore, dashboards) are not an API root, so
+	// collapse them to the origin. Path-prefixed API proxies keep their path.
+	for _, prefix := range []string{"/explore", "/d/", "/dashboards"} {
+		if strings.HasPrefix(u.Path, prefix) {
+			return u.Scheme + "://" + u.Host
+		}
+	}
+	return strings.TrimRight(u.Scheme+"://"+u.Host+u.Path, "/")
+}
 
 // MaxUploadBytes returns the configured upload limit in bytes.
 func (c Config) MaxUploadBytes() int64 { return c.MaxUploadMB * 1024 * 1024 }
