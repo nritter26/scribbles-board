@@ -99,9 +99,11 @@ func Load() Config {
 		TelegramBotToken: os.Getenv("TELEGRAM_BOT_TOKEN"),
 		TelegramChatID:   os.Getenv("TELEGRAM_CHAT_ID"),
 
-		Mode:                  boardMode(os.Getenv("BOARD_MODE")),
-		ScribblesAPIURL:       strings.TrimRight(env("SCRIBBLES_API_URL", "http://127.0.0.1:8181"), "/"),
-		ScribblesAPIToken:     os.Getenv("SCRIBBLES_API_TOKEN"),
+		Mode:            boardMode(os.Getenv("BOARD_MODE")),
+		ScribblesAPIURL: strings.TrimRight(env("SCRIBBLES_API_URL", "http://127.0.0.1:8181"), "/"),
+		// The Scribbles API authenticates worker routes with WORKER_TOKEN. A
+		// dedicated SCRIBBLES_API_TOKEN wins when an operator provisions one.
+		ScribblesAPIToken:     firstNonEmpty(os.Getenv("SCRIBBLES_API_TOKEN"), os.Getenv("WORKER_TOKEN")),
 		HookListen:            strings.TrimSpace(os.Getenv("HOOK_LISTEN")),
 		HookSecret:            os.Getenv("HOOK_SECRET"),
 		ProjectKey:            env("BOARD_PROJECT_KEY", "ML"),
