@@ -52,6 +52,12 @@
     <div class="form-row">
       <label>Template / job type <input name="template" placeholder="mnist_mlp" required autocomplete="off"></label>
       <label>Title <input name="title" placeholder="mnist 1650 test" autocomplete="off"></label>
+      <label>Execution path
+        <select name="target">
+          <option value="pull">Pull worker (HTTP)</option>
+          <option value="k8s">Kubernetes controller</option>
+        </select>
+      </label>
     </div>
     <label>Config (JSON)
       <textarea name="config" rows="5" spellcheck="false" placeholder='{"epochs": 5, "seed": 42}'></textarea>
@@ -70,6 +76,12 @@
       <label>Job type <input name="type" placeholder="mnist_mlp" required autocomplete="off"></label>
       <label>Group name <input name="group_name" placeholder="mnist seeds" autocomplete="off"></label>
       <label>Title prefix <input name="title" placeholder="mnist sweep" autocomplete="off"></label>
+      <label>Execution path
+        <select name="target">
+          <option value="pull">Pull worker (HTTP)</option>
+          <option value="k8s">Kubernetes controller</option>
+        </select>
+      </label>
     </div>
     <label>Base config (JSON)
       <textarea name="config" rows="4" spellcheck="false" placeholder='{"epochs": 5}'></textarea>
