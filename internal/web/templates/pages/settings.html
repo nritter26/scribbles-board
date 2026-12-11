@@ -97,7 +97,7 @@
       <label>Topic <input name="ntfy_topic" value="{{.Notifications.NtfyTopic}}" placeholder="mallard-ai" autocomplete="off"></label>
       <label class="check"><input type="checkbox" name="subscribe" value="1" {{if .Notifications.NtfySubscribe}}checked{{end}}> Subscribe: receive messages published to this topic in the app</label>
       <fieldset class="notify-events">
-        <legend>Notify on</legend>
+        <legend>Send a training report for</legend>
         {{range .Notifications.Events}}
         <label class="check"><input type="checkbox" name="events" value="{{.Kind}}" {{if .Ntfy}}checked{{end}}> {{.Label}}</label>
         {{end}}
@@ -116,7 +116,7 @@
         <h3>Telegram bot</h3>
         <label class="check"><input type="checkbox" name="enabled" value="1" {{if .Notifications.TelegramEnabled}}checked{{end}}> Enabled</label>
       </div>
-      <p class="muted small">Create a bot with @BotFather, then paste its token and the chat id that should receive the message. In a group, add the bot first.</p>
+      <p class="muted small">Create a bot with @BotFather, then paste its token and the chat id that should receive the report. In a group, add the bot first. The bot sends a training report (experiment, loss/accuracy, epochs, improvements, resource usage and a recommendation) when a selected outcome happens; it does not mirror ntfy alerts.</p>
       <label>Bot token
         <input name="telegram_token" type="password" value="" placeholder="{{if .Notifications.TelegramTokenMasked}}{{.Notifications.TelegramTokenMasked}}{{else}}123456789:AA…{{end}}" autocomplete="new-password">
       </label>

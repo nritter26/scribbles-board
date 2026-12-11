@@ -421,10 +421,16 @@ be set through env. Both channels default to **off**.
   incoming messages on the Notifications page, so the board can both send and
   receive. The server field starts with the hosted instance
   `http://192.168.1.121:8091/` and can point at any other ntfy.
-- **Telegram bot**: paste a bot token and chat id, pick events and enable it.
-  Training completion (`job.succeeded`) is on by default for Telegram; the
-  board's ntfy default is failures, group completion, fleet and reminders.
-  Tokens are masked in the UI and only cleared explicitly.
+- **Telegram bot**: paste a bot token and chat id, pick outcomes and enable it.
+  The bot is a **training-report summarizer**, not a copy of the ntfy feed: when
+  a job succeeds or fails it sends a report with the experiment, job, worker,
+  duration, initial/final loss and accuracy, epochs, improvements, GPU/CPU/RAM
+  peaks (when the worker reported them), a short analysis and a recommendation.
+  Training completion is on by default; failures can be enabled too. Anything
+  the API did not report is omitted rather than guessed. Tokens are masked in
+  the UI and only cleared explicitly.
+- ntfy keeps the short event alerts (failures, group completion, fleet,
+  reminders); Telegram never receives those messages.
 
 Send a test from the channel card before relying on it. Event kinds are
 `job.succeeded`, `job.failed`, `job.group`, `worker.offline`, `job.queued` and

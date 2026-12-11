@@ -47,7 +47,7 @@ var EventLabels = map[string]string{
 
 const (
 	defaultNtfyEvents     = "job.failed,job.group,worker.offline,job.queued,reminder"
-	defaultTelegramEvents = "job.succeeded,job.failed,job.group"
+	defaultTelegramEvents = "job.succeeded,job.failed"
 )
 
 // Settings is the resolved notification configuration.
