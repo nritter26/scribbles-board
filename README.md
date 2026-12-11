@@ -423,13 +423,14 @@ internal/
   config/             environment loading
   db/                 SQLite open (single writer + read pool), migrations
   fuzzy/              subsequence matcher
-  github/             repo list client + cache
+  github/             repo list + activity client, memory/SQLite caches
   markdown/           goldmark + bluemonday, wiki/item links, checklist counts
   storage/            Garage S3 + local-filesystem fallback
   store/              all SQLite queries
   web/                routes, handlers, JSON API, export, themes, templates
     templates/        layout, partials, pages
-    static/           app.css, app.js, embedded htmx + Sortable, icon
+    static/           app.css, app.js, embedded htmx + Sortable, icon,
+                      muscovy.png and the bundled JetBrains Nerd Font files
 migrations/           numbered .sql files, applied at startup
 garage.toml           Garage single-node config
 litestream.yml        SQLite → Garage replication
