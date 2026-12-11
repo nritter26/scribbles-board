@@ -394,3 +394,46 @@ func TestQueuedStuckAlertNeedsCompatibleWorker(t *testing.T) {
 		t.Fatalf("queued alert not recorded, seen = %q", seen)
 	}
 }
+
+func TestTrackShowsSubmittedJobImmediately(t *testing.T) {
+	pr, st, p := testProcessor(t)
+	ctx := context.Background()
+
+	job := Job{ID: 77, Type: "mnist_mlp", Status: "QUEUED", Title: "nightly mnist",
+		CreatedAt: "2026-12-11T14:00:00Z", Config: map[string]any{"epochs": float64(2)}}
+	if err := pr.Track(ctx, job); err != nil {
+		t.Fatalf("Track: %v", err)
+	}
+
+	rows, err := st.ListJobs(ctx, store.JobFilter{Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("rows = %d, want the submitted job on the board", len(rows))
+	}
+	if rows[0].Job.ScribblesJobID != 77 || rows[0].Job.LastStatus != "QUEUED" {
+		t.Fatalf("row = %+v", rows[0].Job)
+	}
+	if rows[0].ProjectKey != p.Key {
+		t.Fatalf("project = %q, want %q", rows[0].ProjectKey, p.Key)
+	}
+
+	// Tracking the same job again updates the same card instead of creating a
+	// duplicate, and a missing id is a no-op.
+	job.Status = "RUNNING"
+	job.WorkerID = "mallard-server2"
+	if err := pr.Track(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	if err := pr.Track(ctx, Job{ID: 0}); err != nil {
+		t.Fatalf("Track zero id: %v", err)
+	}
+	rows, _ = st.ListJobs(ctx, store.JobFilter{Limit: 10})
+	if len(rows) != 1 {
+		t.Fatalf("rows after retrack = %d, want 1", len(rows))
+	}
+	if rows[0].Job.WorkerID != "mallard-server2" {
+		t.Fatalf("worker = %q", rows[0].Job.WorkerID)
+	}
+}

@@ -282,6 +282,24 @@ func (p *Processor) Apply(ctx context.Context, ev Event) error {
 	return nil
 }
 
+// Track applies a job that the board just submitted, so it appears on the
+// board immediately instead of waiting for the next event sync. The synthetic
+// event id leaves later job.created events free to apply normally.
+func (p *Processor) Track(ctx context.Context, job Job) error {
+	if job.ID <= 0 {
+		return nil
+	}
+	if job.Status == "" {
+		job.Status = "QUEUED"
+	}
+	return p.Apply(ctx, Event{
+		ID:   fmt.Sprintf("submit:%d:%d", job.ID, time.Now().UnixNano()),
+		Type: "job.created",
+		At:   job.CreatedAt,
+		Job:  &job,
+	})
+}
+
 func (p *Processor) record(ctx context.Context, ev Event) {
 	var jobID int64
 	if ev.Job != nil {

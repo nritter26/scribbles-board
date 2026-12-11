@@ -269,6 +269,9 @@ func (s *Server) handleJobSubmit(w http.ResponseWriter, r *http.Request) {
 	if tags := splitTags(r.PostFormValue("tags")); len(tags) > 0 {
 		payload["tags"] = tags
 	}
+	if execTarget := normalizeExecutionTarget(r.PostFormValue("target")); execTarget != "" {
+		payload["execution_target"] = execTarget
+	}
 	job, err := s.scrib.Submit(ctx, payload)
 	if err != nil {
 		s.errorRedirect(w, r, target, err)
@@ -277,9 +280,19 @@ func (s *Server) handleJobSubmit(w http.ResponseWriter, r *http.Request) {
 	if r.PostFormValue("save_template") != "" && raw != "" {
 		_ = s.store.SaveJobTemplate(ctx, name, raw)
 	}
+	// Show the job on the board immediately; the scheduler events will keep it
+	// up to date from here.
+	if job.ID > 0 {
+		if err := s.jobs.Track(ctx, job); err != nil {
+			s.logger.Printf("submit: track job #%d: %v", job.ID, err)
+		}
+	}
 	msg := "Submitted " + name
 	if job.ID > 0 {
 		msg += " as job #" + strconv.FormatInt(job.ID, 10)
+	}
+	if payload["execution_target"] == "k8s" {
+		msg += " on the Kubernetes path"
 	}
 	s.flashRedirect(w, r, target, msg)
 }
@@ -323,6 +336,20 @@ func expandSweep(base map[string]any, grid map[string][]any) ([]map[string]any, 
 		combos = []map[string]any{start}
 	}
 	return combos, keys, nil
+}
+
+// normalizeExecutionTarget accepts the form values used by the submit forms
+// and returns the API value: "pull" for HTTP pull workers, "k8s" for the
+// Kubernetes controller path, or "" when the scheduler default applies.
+func normalizeExecutionTarget(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "pull", "worker", "pull-worker", "api":
+		return "pull"
+	case "k8s", "kubernetes", "controller":
+		return "k8s"
+	default:
+		return ""
+	}
 }
 
 func splitTags(raw string) []string {
@@ -389,10 +416,19 @@ func (s *Server) handleJobSweep(w http.ResponseWriter, r *http.Request) {
 			"type": jobType, "config": cfg, "group_id": groupID,
 			"title": title, "tags": []string{"sweep"},
 		}
-		if _, err := s.scrib.Submit(ctx, payload); err != nil {
+		if execTarget := normalizeExecutionTarget(r.PostFormValue("target")); execTarget != "" {
+			payload["execution_target"] = execTarget
+		}
+		job, err := s.scrib.Submit(ctx, payload)
+		if err != nil {
 			failed++
 			lastErr = err
 			continue
+		}
+		if job.ID > 0 {
+			if err := s.jobs.Track(ctx, job); err != nil {
+				s.logger.Printf("sweep: track job #%d: %v", job.ID, err)
+			}
 		}
 		submitted++
 	}

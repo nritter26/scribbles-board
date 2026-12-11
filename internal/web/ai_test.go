@@ -270,3 +270,22 @@ func TestExpandSweepCombinations(t *testing.T) {
 		t.Fatal("empty grid parameter should error")
 	}
 }
+
+func TestNormalizeExecutionTarget(t *testing.T) {
+	cases := map[string]string{
+		"":           "",
+		"pull":       "pull",
+		" PULL ":     "pull",
+		"worker":     "pull",
+		"api":        "pull",
+		"k8s":        "k8s",
+		"Kubernetes": "k8s",
+		"controller": "k8s",
+		"something":  "",
+	}
+	for in, want := range cases {
+		if got := normalizeExecutionTarget(in); got != want {
+			t.Errorf("normalizeExecutionTarget(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
