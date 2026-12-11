@@ -80,6 +80,19 @@ func (c *Client) getJSON(ctx context.Context, path string, out any) error {
 	return nil
 }
 
+// repoDetails fetches the repository summary (stars, open issues, default
+// branch, language and so on) used by the integration panel.
+func (c *Client) repoDetails(ctx context.Context, fullName string) (Repo, error) {
+	if !repoNameRE.MatchString(fullName) {
+		return Repo{}, fmt.Errorf("invalid repository %q", fullName)
+	}
+	var repo Repo
+	if err := c.getJSON(ctx, "/repos/"+fullName, &repo); err != nil {
+		return Repo{}, err
+	}
+	return repo, nil
+}
+
 // activityFetchedAt parses the stored timestamp for cache checks.
 func parseFetchedAt(v string) time.Time {
 	t, _ := time.Parse(time.RFC3339, v)
