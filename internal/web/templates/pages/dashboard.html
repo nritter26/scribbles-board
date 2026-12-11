@@ -31,18 +31,30 @@
 
   <section class="panel">
     <div class="panel-head"><h2>Projects</h2></div>
-    <div class="project-grid">
+    <div class="project-grid" data-sortable-projects>
       {{range .Projects}}
-      <a class="project-card" href="{{.URL}}">
-        <div class="project-card-head"><span class="project-key">{{.Project.Key}}</span><span class="muted small">{{.Open}} open</span></div>
-        <div class="project-card-name">{{.Project.Name}}</div>
-        <div class="mini-bar"><span style="width:{{if .Total}}{{pct .Done .Total}}{{else}}0{{end}}%"></span></div>
-        <div class="muted small">{{.Done}}/{{.Total}} done</div>
-      </a>
+      <article class="project-card {{if .Project.BannerURL}}has-banner{{end}}" data-project-id="{{.Project.ID}}" {{if .Project.Color}}style="--project-color:{{.Project.Color}}"{{end}}>
+        {{if .Project.BannerURL}}<span class="project-banner" style="background-image:url('{{.Project.BannerURL}}')"></span>{{end}}
+        <div class="project-card-body">
+          <div class="project-card-head">
+            <span class="project-key">{{if .Project.Icon}}{{.Project.Icon}}{{else}}{{.Project.Key}}{{end}}</span>
+            <span class="muted small">{{.Open}} open</span>
+          </div>
+          <a class="project-card-name" href="{{.URL}}">{{.Project.Name}}</a>
+          <div class="mini-bar"><span style="width:{{if .Total}}{{pct .Done .Total}}{{else}}0{{end}}%"></span></div>
+          <div class="muted small">{{.Done}}/{{.Total}} done</div>
+          {{if .Project.Links}}
+          <div class="project-links">
+            {{range .Project.Links}}<a class="project-link" href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.Label}} ↗</a>{{end}}
+          </div>
+          {{end}}
+        </div>
+      </article>
       {{else}}
       <p class="muted">No projects yet. Create your first board.</p>
       {{end}}
     </div>
+    <p class="muted small">Drag a project card to change its order.</p>
   </section>
 
   <section class="panel wide">

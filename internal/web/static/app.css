@@ -799,3 +799,22 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(3px); 
 .notify-item-head { display: flex; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; }
 .notify-item p { margin: 0.35rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .notify-item-meta { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+
+/* ---------- project branding ---------- */
+.project-card { --project-color: var(--accent); overflow: hidden; padding: 0; display: flex; flex-direction: column; }
+.project-card-body { padding: 0.75rem 0.85rem; display: flex; flex-direction: column; gap: 0.3rem; }
+.project-card-name { font-weight: 650; color: var(--text); }
+.project-card-name:hover { color: var(--project-color); }
+.project-card .project-key { color: var(--project-color); }
+.project-banner { display: block; height: 78px; background-size: cover; background-position: center; }
+.project-banner-wide { height: 130px; border-radius: var(--radius); background-size: cover; background-position: center; margin-bottom: 1rem; border: 1px solid var(--border); }
+.project-links { display: flex; gap: 0.45rem; flex-wrap: wrap; margin-top: 0.2rem; }
+.project-link { font-size: 0.75rem; color: var(--muted); }
+.project-link:hover { color: var(--project-color); }
+.banner-field { display: flex; flex-direction: column; gap: 0.45rem; }
+.banner-drop { border: 1px dashed var(--border); border-radius: var(--radius-sm); padding: 0.6rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.banner-drop.dragging { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.banner-preview { height: 120px; border-radius: var(--radius-sm); background-size: cover; background-position: center; border: 1px solid var(--border); }
+.banner-preview.empty { display: none; }
+.project-card.sortable-ghost { opacity: 0.4; }
+.project-card .drag-handle { cursor: grab; }

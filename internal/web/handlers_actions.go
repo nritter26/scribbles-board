@@ -92,7 +92,15 @@ func (s *Server) handleProjectUpdate(w http.ResponseWriter, r *http.Request) {
 		s.errorRedirect(w, r, "/projects/"+p.Key+"/settings", err)
 		return
 	}
-	if err := s.store.UpdateProject(r.Context(), p.ID, r.PostFormValue("name"), r.PostFormValue("description")); err != nil {
+	branding := store.ProjectBranding{
+		Name:        r.PostFormValue("name"),
+		Description: r.PostFormValue("description"),
+		Icon:        r.PostFormValue("icon"),
+		Color:       r.PostFormValue("color"),
+		BannerURL:   r.PostFormValue("banner_url"),
+		Links:       parseProjectLinksText(r.PostFormValue("links")),
+	}
+	if err := s.store.SetProjectBranding(r.Context(), p.ID, branding); err != nil {
 		s.errorRedirect(w, r, "/projects/"+p.Key+"/settings", err)
 		return
 	}
@@ -103,6 +111,31 @@ func (s *Server) handleProjectUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.flashRedirect(w, r, "/projects/"+p.Key+"/settings", "Project updated")
+}
+
+// parseProjectLinksText reads one link per line. "Label | https://url" sets a
+// label; a bare URL uses the URL as its label. Blank lines are skipped and bad
+// URLs are dropped here as well as in the store.
+func parseProjectLinksText(raw string) []store.ProjectLink {
+	var out []store.ProjectLink
+	for _, line := range strings.Split(raw, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		link := store.ProjectLink{}
+		if i := strings.Index(line, "|"); i >= 0 {
+			link.Label = strings.TrimSpace(line[:i])
+			link.URL = strings.TrimSpace(line[i+1:])
+		} else {
+			link.URL = line
+		}
+		if link.URL == "" {
+			continue
+		}
+		out = append(out, link)
+	}
+	return out
 }
 
 func (s *Server) handleProjectArchive(w http.ResponseWriter, r *http.Request) {

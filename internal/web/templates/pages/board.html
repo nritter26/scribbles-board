@@ -1,5 +1,6 @@
 {{define "content"}}
 {{with .Data}}
+{{if .Project.BannerURL}}<div class="project-banner-wide" style="background-image:url('{{.Project.BannerURL}}')"></div>{{end}}
 <div class="page-head">
   <div>
     <div class="crumbs"><a href="/">Projects</a> / <span>{{.Project.Key}}</span></div>

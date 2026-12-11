@@ -17,6 +17,38 @@
   </form>
 </section>
 
+<section class="panel" id="branding">
+  <div class="panel-head"><h2>Branding</h2><span class="pill">optional</span></div>
+  <p class="muted">Give the board its own identity: an icon, an accent color, a banner image and shortcut links.</p>
+  <form method="post" action="/projects/{{.Project.Key}}/settings" class="stack">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <input type="hidden" name="name" value="{{.Project.Name}}">
+    <input type="hidden" name="description" value="{{.Project.Description}}">
+    {{if .Project.Archived}}<input type="hidden" name="archived" value="1">{{end}}
+    <div class="form-row">
+      <label>Icon <input name="icon" value="{{.Project.Icon}}" maxlength="8" placeholder="🤖" autocomplete="off"></label>
+      <label>Accent color <input type="color" name="color" value="{{if .Project.Color}}{{.Project.Color}}{{else}}#7C6CF0{{end}}"></label>
+    </div>
+    <div class="banner-field" data-banner-drop>
+      <label>Banner image URL
+        <input name="banner_url" value="{{.Project.BannerURL}}" placeholder="/files/abc123 or https://…" autocomplete="off" data-banner-input>
+      </label>
+      <div class="banner-drop" tabindex="0">
+        <span>Drop an image here or <button type="button" class="btn small ghost" data-banner-pick>choose a file</button></span>
+        <input type="file" accept="image/*" hidden data-banner-file>
+        <div class="banner-preview {{if not .Project.BannerURL}}empty{{end}}" {{if .Project.BannerURL}}style="background-image:url('{{.Project.BannerURL}}')"{{end}} data-banner-preview></div>
+      </div>
+      <p class="muted small" data-banner-status>Uploads go to the same content-addressed /files storage as item images. Drag to reorder the project on the dashboard.</p>
+    </div>
+    <label>Links (one per line, <code>Label | https://url</code>)
+      <textarea name="links" rows="4" spellcheck="false" placeholder="Docs | https://docs.example.com
+Grafana | http://192.168.1.121:3000">{{range .Project.Links}}{{.Label}} | {{.URL}}
+{{end}}</textarea>
+    </label>
+    <div><button class="btn primary" type="submit">Save branding</button></div>
+  </form>
+</section>
+
 <section class="panel">
   <div class="panel-head"><h2>GitHub repository</h2>{{if .Project.GitHubFullName}}<a class="badge link" href="{{.Project.GitHubHTMLURL}}" target="_blank" rel="noopener">{{.Project.GitHubFullName}}</a>{{end}}</div>
   {{if .GitHubError}}<div class="flash error">{{.GitHubError}}</div>{{end}}
