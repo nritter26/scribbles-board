@@ -13,3 +13,14 @@
 <p class="palette-empty">No matches. Try another word.</p>
 {{end}}
 {{end}}
+
+{{define "op_result"}}
+<div class="op-result {{if .OK}}op-ok{{else}}op-bad{{end}}">
+  <div class="op-result-head">
+    <span class="pill">{{if .Status}}{{.Status}}{{else}}error{{end}}</span>
+    <code>{{.Method}} {{.Path}}</code>
+    {{if .Duration}}<span class="muted small">{{.Duration}}</span>{{end}}
+  </div>
+  {{if .Error}}<p class="danger-text">{{.Error}}</p>{{else}}<pre class="op-body">{{.Body}}</pre>{{end}}
+</div>
+{{end}}

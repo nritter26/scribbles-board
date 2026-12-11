@@ -314,6 +314,7 @@ func (s *Server) routes() {
 	s.ui("GET /fleet", s.handleFleet)
 	s.ui("GET /models", s.handleModels)
 	s.ui("GET /operations", s.handleOperations)
+	s.ui("POST /operations/request", s.handleOperationRequest)
 
 	// Project actions.
 	s.ui("POST /projects", s.handleProjectCreate)

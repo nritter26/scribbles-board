@@ -761,3 +761,9 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(3px); 
 .danger-pill { color: #ff6b81; border-color: color-mix(in srgb, #ff6b81 45%, transparent); }
 .metrics-table td { white-space: nowrap; }
 .metrics-table td:first-child { white-space: normal; }
+.op-result { margin-top: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface2); }
+.op-result.op-ok { border-left: 3px solid #4ade80; }
+.op-result.op-bad { border-left: 3px solid #ff6b81; }
+.op-result-head { display: flex; gap: 0.6rem; align-items: center; padding: 0.5rem 0.7rem; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.op-result-head code { overflow-wrap: anywhere; }
+.op-body { margin: 0; padding: 0.7rem; max-height: 340px; overflow: auto; font-size: 0.78rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
