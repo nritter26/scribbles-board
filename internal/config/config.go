@@ -129,7 +129,7 @@ func (c Config) HooksEnabled() bool { return c.AI() && c.HookListen != "" }
 // MaxUploadBytes returns the configured upload limit in bytes.
 func (c Config) MaxUploadBytes() int64 { return c.MaxUploadMB * 1024 * 1024 }
 
-// UseS3 reports whether a Garage/S3 endpoint is configured.
+// UseS3 reports whether a Silo/S3 endpoint is configured.
 func (c Config) UseS3() bool {
 	return strings.TrimSpace(c.S3Endpoint) != "" && c.S3AccessKey != "" && c.S3SecretKey != ""
 }

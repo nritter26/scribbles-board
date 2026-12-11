@@ -33,10 +33,10 @@ Status: draft v0.1
 | HTTP | `net/http` (Go 1.22+ routing) or `chi` |
 | UI | `html/template` (or `templ`) + HTMX + Sortable.js, assets via `embed.FS` |
 | Database | SQLite, WAL mode, `modernc.org/sqlite` (pure Go, no CGO) |
-| Files | Garage (S3-compatible), accessed with `aws-sdk-go-v2` using path-style addressing |
+| Files | Silo MinIO (`pgsty/minio`, S3-compatible), accessed with `aws-sdk-go-v2` using path-style addressing |
 | Markdown | `goldmark` render, `bluemonday` sanitize |
 | Search | SQLite FTS5 (`trigram` tokenizer) for bodies, in-memory fuzzy matcher for titles and palette |
-| Backup | Litestream replicating the SQLite file to a Garage bucket |
+| Backup | Litestream replicating the SQLite file to a Silo bucket |
 
 ---
 
@@ -48,7 +48,7 @@ Browser (HTMX)
    v
 Go binary  ── SQLite file (WAL)  ── Litestream ──┐
    |                                              v
-   ├── Garage S3: bucket `board-uploads` (images, files)
+   ├── Silo S3: bucket `board-uploads` (images, files)
    |             bucket `board-backups` (Litestream)
    └── GitHub REST API (read-only, cached)
 ```
@@ -215,7 +215,7 @@ Notes:
 ### 5.4 Markdown and images
 - Editor: textarea with live preview first; CodeMirror 6 later if wanted.
 - Paste or drop an image: the browser uploads to `POST /attachments`, receives an id, and inserts `![](/files/{id})`.
-- Images are served through the app from `GET /files/{id}`, which streams from Garage (the bucket stays private).
+- Images are served through the app from `GET /files/{id}`, which streams from Silo (the bucket stays private).
 - Allowed types: png, jpeg, gif, webp, svg (sanitized or served as an attachment download), pdf. Max size configurable (default 20 MB).
 - Content-addressed by sha256 to avoid duplicates.
 
@@ -247,7 +247,7 @@ Notes:
 
 ### 5.10 Export and backup
 - Export: a zip of `.md` files (one per doc and item) with YAML front matter, plus an `attachments/` folder.
-- Backup: Litestream streams the SQLite file to the `board-backups` bucket; `board-uploads` is already durable in Garage (replicate Garage itself if you want a second copy).
+- Backup: Litestream streams the SQLite file to the `board-backups` bucket; `board-uploads` is already durable in Silo (replicate the `minio-data` volume if you want a second copy).
 
 ---
 
@@ -299,27 +299,29 @@ Notes:
 | `BOARD_DB_PATH` | SQLite file path |
 | `BOARD_PASSWORD_HASH` | Login password hash |
 | `BOARD_API_TOKEN` | Bearer token for `/api/v1` |
-| `S3_ENDPOINT` | Garage S3 endpoint, e.g. `http://garage:3900` |
-| `S3_REGION` | Garage region, e.g. `garage` |
+| `S3_ENDPOINT` | Silo S3 endpoint, e.g. `http://minio:9000` |
+| `S3_REGION` | S3 region, e.g. `us-east-1` |
 | `S3_BUCKET` | Uploads bucket, e.g. `board-uploads` |
-| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | Garage key pair |
+| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | S3 key pair (compose maps the Silo root credentials) |
+| `MINIO_IMAGE` | Silo server image, e.g. `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` |
+| `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` | Silo root credentials |
 | `GITHUB_TOKEN` | Fine-grained, read-only |
 | `MAX_UPLOAD_MB` | Default 20 |
 | `NTFY_URL` / `NTFY_TOPIC` | Optional reminders |
 
-### Garage setup notes
-- Single-node Garage works with a replication factor of 1; assign a layout and apply it before creating buckets.
-- Create two buckets (`board-uploads`, `board-backups`) and a key with read/write on both, or separate keys per bucket.
-- Use path-style requests (`UsePathStyle = true`) with a custom endpoint and the region configured in `garage.toml`.
-- Garage's S3 API port is 3900 by default.
+### Silo MinIO setup notes
+- The stack runs `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` (Silo), the community-maintained MinIO fork.
+- A one-shot `minio-init` container creates both buckets with `mcli mb --ignore-existing`; the credentials are the `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` pair.
+- Use path-style requests (`UsePathStyle = true`) with `http://minio:9000` and region `us-east-1`.
+- Silo's S3 API listens on 9000 and the console on 9001; keep both on the internal network.
 
 ---
 
 ## 9. Deployment
 
 - One Docker image (multi-stage build, static Go binary, templates and assets embedded).
-- Compose stack: `board`, `garage`, and `litestream` (or Litestream run as a sidecar/in-process via `litestream replicate -exec`).
-- Volumes: SQLite data directory, Garage data and metadata.
+- Compose stack: `board`, `minio`, the one-shot `minio-init`, and `litestream` (or Litestream run as a sidecar/in-process via `litestream replicate -exec`).
+- Volumes: SQLite data directory and the Silo `minio-data` volume.
 - Health: `GET /healthz`. Optional `GET /metrics` (Prometheus).
 - Deploy as a Portainer stack.
 
@@ -328,7 +330,7 @@ Notes:
 ## 10. Milestones
 
 1. **Core board:** projects, states, items, kanban with drag and drop, SQLite migrations, login.
-2. **Markdown and images:** editor with preview, paste-to-upload to Garage, `/files/{id}`.
+2. **Markdown and images:** editor with preview, paste-to-upload to Silo, `/files/{id}`.
 3. **Docs:** nesting, pinned docs, revisions, wiki links and backlinks.
 4. **Search:** Ctrl+K palette with fuzzy titles, FTS5 body search.
 5. **GitHub:** repo list, link a project to a repo.
