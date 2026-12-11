@@ -129,9 +129,17 @@ func (p *Processor) SyncOnce(ctx context.Context) error {
 			maxJobID = job.ID
 		}
 		p.attachMetrics(ctx, job)
+		// A job first seen already finished is history, not news: replay it so
+		// a fresh database does not re-send every old completion.
+		evType := "job.poll"
+		if terminal(job.Status) {
+			if _, err := p.st.GetJobByScribblesID(ctx, job.ID); err != nil {
+				evType = "job.backfill"
+			}
+		}
 		ev := Event{
 			ID:   pollEventID(*job),
-			Type: "job.poll",
+			Type: evType,
 			At:   job.UpdatedAt,
 			Job:  job,
 		}
@@ -370,10 +378,7 @@ func (p *Processor) Apply(ctx context.Context, ev Event) error {
 	}
 	if !replay && strings.EqualFold(job.Status, "SUCCEEDED") {
 		p.notify(ctx, "job.succeeded", "Training finished", successSummary(job), "white_check_mark")
-	}
-	if !replay && groupFinished(ctx, p.st, job) {
-		p.notify(ctx, "job.group", "Group finished",
-			fmt.Sprintf("Group %s has finished", job.GroupID), "white_check_mark")
+		p.notifyGroupFinished(ctx, job)
 	}
 	p.record(ctx, ev)
 	if ev.Seq > 0 {
@@ -604,6 +609,22 @@ func terminal(status string) bool {
 
 func terminalFailure(j Job) bool {
 	return strings.EqualFold(j.Status, "FAILED") && !j.RetryScheduled
+}
+
+// notifyGroupFinished sends one notification when the last job of a group
+// succeeds. The marker prevents a later metric refresh of the same group from
+// announcing "finished" a second time.
+func (p *Processor) notifyGroupFinished(ctx context.Context, j Job) {
+	if j.GroupID == "" || !groupFinished(ctx, p.st, j) {
+		return
+	}
+	key := "notify_group_" + j.GroupID
+	if marker, _ := p.st.GetSetting(ctx, key, ""); marker == "done" {
+		return
+	}
+	p.notify(ctx, "job.group", "Group finished",
+		fmt.Sprintf("Group %s has finished", j.GroupID), "white_check_mark")
+	_ = p.st.SetSetting(ctx, key, "done")
 }
 
 func groupFinished(ctx context.Context, st *store.Store, j Job) bool {

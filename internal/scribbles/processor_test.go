@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -443,5 +444,56 @@ func TestTrackShowsSubmittedJobImmediately(t *testing.T) {
 	}
 	if rows[0].Job.WorkerID != "mallard-server2" {
 		t.Fatalf("worker = %q", rows[0].Job.WorkerID)
+	}
+}
+
+type recordingNotifier struct {
+	kinds []string
+}
+
+func (r *recordingNotifier) Send(_ context.Context, kind, _, _, _ string) {
+	r.kinds = append(r.kinds, kind)
+}
+
+func TestPollingDoesNotNotifyForHistoricalJobs(t *testing.T) {
+	pr, st, _ := testProcessor(t)
+	ctx := context.Background()
+	n := &recordingNotifier{}
+	pr.opts.Notifier = n
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/jobs":
+			io.WriteString(w, `[{"job_id":7,"job_status":"SUCCEEDED","attempt":1,"config":{"type":"fake"},
+				"created_at":"2026-12-11T10:00:00Z","updated_at":"2026-12-11T10:05:00Z"}]`)
+		case r.URL.Path == "/workers":
+			io.WriteString(w, `[]`)
+		case strings.HasSuffix(r.URL.Path, "/metrics"):
+			io.WriteString(w, `[]`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	pr.client = NewClient(srv.URL, "")
+
+	if err := pr.SyncOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(n.kinds) != 0 {
+		t.Fatalf("historical job notified: %v", n.kinds)
+	}
+	if _, err := st.GetJobByScribblesID(ctx, 7); err != nil {
+		t.Fatalf("backfilled job missing: %v", err)
+	}
+
+	// A job the board already knows about notifies once on the transition.
+	pr2 := NewProcessor(st, pr.client, Options{ProjectID: pr.opts.ProjectID, Notifier: n,
+		Logger: log.New(os.Stderr, "test ", 0)})
+	if err := pr2.SyncOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(n.kinds) != 0 {
+		t.Fatalf("unchanged job notified again: %v", n.kinds)
 	}
 }
