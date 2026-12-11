@@ -15,6 +15,13 @@ import (
 // a GitHub API URL. Repository names on GitHub are limited to these characters.
 var repoNameRE = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
+const activityKeyPrefix = "github_activity:"
+
+type activityCacheEntry struct {
+	activity *Activity
+	at       time.Time
+}
+
 // Commit is a recent commit shown in the project GitHub panel.
 type Commit struct {
 	SHA     string `json:"sha"`
@@ -178,6 +185,124 @@ func (c *Client) openWork(ctx context.Context, fullName string) ([]Issue, []Issu
 		}
 	}
 	return issues, pulls, nil
+}
+
+// Activity returns a cached or freshly fetched GitHub snapshot for a
+// repository. A stale cache is still returned when GitHub is unreachable, with
+// the failure recorded on Activity.Error.
+func (c *Client) Activity(ctx context.Context, fullName string) (*Activity, error) {
+	fullName = strings.TrimSpace(fullName)
+	key := strings.ToLower(fullName)
+	if !repoNameRE.MatchString(key) {
+		return nil, fmt.Errorf("invalid repository %q", fullName)
+	}
+
+	c.actMu.Lock()
+	if entry, ok := c.act[key]; ok && time.Since(entry.at) < cacheTTL {
+		c.actMu.Unlock()
+		return entry.activity, nil
+	}
+	c.actMu.Unlock()
+
+	if cached, fetched, err := c.activityFromDB(ctx, key); err == nil && time.Since(fetched) < cacheTTL {
+		c.rememberActivity(key, cached, fetched)
+		return cached, nil
+	}
+	if !c.Configured() {
+		if cached, _, err := c.activityFromDB(ctx, key); err == nil && cached != nil {
+			return cached, nil
+		}
+		return nil, fmt.Errorf("GITHUB_TOKEN is not configured")
+	}
+
+	activity, err := c.fetchActivity(ctx, fullName)
+	if err != nil {
+		if cached, _, cerr := c.activityFromDB(ctx, key); cerr == nil && cached != nil {
+			cached.Error = err.Error()
+			return cached, nil
+		}
+		return nil, err
+	}
+	c.saveActivity(ctx, key, activity)
+	c.rememberActivity(key, activity, time.Now())
+	return activity, nil
+}
+
+// RefreshActivity bypasses both caches.
+func (c *Client) RefreshActivity(ctx context.Context, fullName string) (*Activity, error) {
+	fullName = strings.TrimSpace(fullName)
+	key := strings.ToLower(fullName)
+	if !repoNameRE.MatchString(key) {
+		return nil, fmt.Errorf("invalid repository %q", fullName)
+	}
+	if !c.Configured() {
+		return nil, fmt.Errorf("GITHUB_TOKEN is not configured")
+	}
+	activity, err := c.fetchActivity(ctx, fullName)
+	if err != nil {
+		return nil, err
+	}
+	c.saveActivity(ctx, key, activity)
+	c.rememberActivity(key, activity, time.Now())
+	return activity, nil
+}
+
+func (c *Client) fetchActivity(ctx context.Context, fullName string) (*Activity, error) {
+	repo, err := c.repoDetails(ctx, fullName)
+	if err != nil {
+		return nil, err
+	}
+	act := &Activity{Repo: repo}
+	var problems []string
+	if commits, err := c.recentCommits(ctx, fullName); err != nil {
+		problems = append(problems, "commits: "+err.Error())
+	} else {
+		act.Commits = commits
+	}
+	if issues, pulls, err := c.openWork(ctx, fullName); err != nil {
+		problems = append(problems, "issues: "+err.Error())
+	} else {
+		act.Issues, act.Pulls = issues, pulls
+	}
+	if len(problems) > 0 {
+		act.Error = strings.Join(problems, "; ")
+	}
+	act.FetchedAt = time.Now().UTC().Format(time.RFC3339)
+	return act, nil
+}
+
+func (c *Client) activityKey(key string) string { return activityKeyPrefix + key }
+
+func (c *Client) activityFromDB(ctx context.Context, key string) (*Activity, time.Time, error) {
+	raw, err := c.store.GetSetting(ctx, c.activityKey(key), "")
+	if err != nil || raw == "" {
+		return nil, time.Time{}, err
+	}
+	var act Activity
+	if err := json.Unmarshal([]byte(raw), &act); err != nil {
+		return nil, time.Time{}, err
+	}
+	return &act, parseFetchedAt(act.FetchedAt), nil
+}
+
+func (c *Client) saveActivity(ctx context.Context, key string, act *Activity) {
+	b, err := json.Marshal(act)
+	if err != nil {
+		return
+	}
+	_ = c.store.SetSetting(ctx, c.activityKey(key), string(b))
+}
+
+func (c *Client) rememberActivity(key string, act *Activity, at time.Time) {
+	if at.IsZero() {
+		at = time.Now()
+	}
+	c.actMu.Lock()
+	if c.act == nil {
+		c.act = map[string]activityCacheEntry{}
+	}
+	c.act[key] = activityCacheEntry{activity: act, at: at}
+	c.actMu.Unlock()
 }
 
 // activityFetchedAt parses the stored timestamp for cache checks.

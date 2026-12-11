@@ -59,6 +59,10 @@ type Client struct {
 	mem     []Repo
 	memAt   time.Time
 	lastErr error
+
+	// Activity snapshots are cached per repository in memory and SQLite.
+	actMu sync.Mutex
+	act   map[string]activityCacheEntry
 }
 
 // New creates a GitHub client. An empty token disables live fetching but
