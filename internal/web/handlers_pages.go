@@ -11,11 +11,29 @@ import (
 	"time"
 
 	"moscovy/internal/fuzzy"
+	"moscovy/internal/github"
 	"moscovy/internal/store"
 )
 
 func dayOffset(n int) string {
 	return time.Now().UTC().AddDate(0, 0, n).Format("2006-01-02")
+}
+
+// githubActivity loads the cached repo snapshot for a linked project. A nil
+// snapshot is normal (no link, no token, or a GitHub failure) and the returned
+// message tells the UI why.
+func (s *Server) githubActivity(ctx context.Context, p store.Project) (*github.Activity, string) {
+	if p.GitHubFullName == "" {
+		return nil, ""
+	}
+	if !s.gh.Configured() {
+		return nil, "Set GITHUB_TOKEN to load repository activity."
+	}
+	act, err := s.gh.Activity(ctx, p.GitHubFullName)
+	if err != nil {
+		return nil, err.Error()
+	}
+	return act, ""
 }
 
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
@@ -79,9 +97,11 @@ func (s *Server) handleBoard(w http.ResponseWriter, r *http.Request) {
 	for _, st := range states {
 		cols = append(cols, BoardColumn{State: st, Items: byState[st.ID]})
 	}
+	gh, ghErr := s.githubActivity(ctx, p)
 	s.render(w, r, "board", p.Name, BoardView{
 		Project: p, Columns: cols, States: states, Labels: labels,
 		Total: total, Done: done, Archived: p.Archived,
+		GitHub: gh, GitHubError: ghErr,
 	})
 }
 
