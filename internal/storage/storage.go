@@ -121,7 +121,7 @@ func newS3(ctx context.Context, cfg config.Config) (*s3Store, error) {
 	return &s3Store{client: client, bucket: cfg.S3Bucket}, nil
 }
 
-func (s *s3Store) Kind() string { return "garage-s3" }
+func (s *s3Store) Kind() string { return "silo-s3" }
 
 func (s *s3Store) Put(ctx context.Context, key string, data []byte, contentType string) error {
 	_, err := s.client.PutObject(ctx, &s3.PutObjectInput{
