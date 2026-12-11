@@ -144,6 +144,11 @@ func TestActivityRejectsInvalidRepo(t *testing.T) {
 	if _, err := c.Activity(context.Background(), "no-slash"); err == nil {
 		t.Fatal("expected an invalid repository error")
 	}
+	for _, bad := range []string{"acme/..", "../repo", "./repo"} {
+		if _, err := c.Activity(context.Background(), bad); err == nil {
+			t.Errorf("expected %q to be rejected", bad)
+		}
+	}
 }
 
 func TestActivityWithoutToken(t *testing.T) {

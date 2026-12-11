@@ -17,6 +17,22 @@ var repoNameRE = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 const activityKeyPrefix = "github_activity:"
 
+// validRepoName checks an owner/repo pair before it is used in a URL. It
+// additionally rejects . and .. segments, which the character regex allows but
+// which could escape the intended API path.
+func validRepoName(fullName string) bool {
+	if !repoNameRE.MatchString(fullName) {
+		return false
+	}
+	parts := strings.SplitN(fullName, "/", 2)
+	for _, p := range parts {
+		if p == "." || p == ".." {
+			return false
+		}
+	}
+	return true
+}
+
 type activityCacheEntry struct {
 	activity *Activity
 	at       time.Time
@@ -91,7 +107,7 @@ func (c *Client) getJSON(ctx context.Context, path string, out any) error {
 // repoDetails fetches the repository summary (stars, open issues, default
 // branch, language and so on) used by the integration panel.
 func (c *Client) repoDetails(ctx context.Context, fullName string) (Repo, error) {
-	if !repoNameRE.MatchString(fullName) {
+	if !validRepoName(fullName) {
 		return Repo{}, fmt.Errorf("invalid repository %q", fullName)
 	}
 	var repo Repo
@@ -118,7 +134,7 @@ type commitPayload struct {
 
 // recentCommits returns the newest commits on the repository default branch.
 func (c *Client) recentCommits(ctx context.Context, fullName string) ([]Commit, error) {
-	if !repoNameRE.MatchString(fullName) {
+	if !validRepoName(fullName) {
 		return nil, fmt.Errorf("invalid repository %q", fullName)
 	}
 	var payload []commitPayload
@@ -160,7 +176,7 @@ type issuePayload struct {
 // openWork returns open issues and pull requests separately. GitHub's issue
 // list includes pull requests, so they are split by the pull_request marker.
 func (c *Client) openWork(ctx context.Context, fullName string) ([]Issue, []Issue, error) {
-	if !repoNameRE.MatchString(fullName) {
+	if !validRepoName(fullName) {
 		return nil, nil, fmt.Errorf("invalid repository %q", fullName)
 	}
 	var payload []issuePayload
@@ -193,7 +209,7 @@ func (c *Client) openWork(ctx context.Context, fullName string) ([]Issue, []Issu
 func (c *Client) Activity(ctx context.Context, fullName string) (*Activity, error) {
 	fullName = strings.TrimSpace(fullName)
 	key := strings.ToLower(fullName)
-	if !repoNameRE.MatchString(key) {
+	if !validRepoName(key) {
 		return nil, fmt.Errorf("invalid repository %q", fullName)
 	}
 
@@ -232,7 +248,7 @@ func (c *Client) Activity(ctx context.Context, fullName string) (*Activity, erro
 func (c *Client) RefreshActivity(ctx context.Context, fullName string) (*Activity, error) {
 	fullName = strings.TrimSpace(fullName)
 	key := strings.ToLower(fullName)
-	if !repoNameRE.MatchString(key) {
+	if !validRepoName(key) {
 		return nil, fmt.Errorf("invalid repository %q", fullName)
 	}
 	if !c.Configured() {
