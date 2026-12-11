@@ -143,5 +143,5 @@ go build ./...
 
 Coverage includes API decoding, MLflow/Prometheus/Loki handling, report
 renderers for all five types, improvement verdicts, scheduler triggers and
-deduplication, Telegram splitting/retry, LLM fallback/circuit breaker and the
-dashboard.
+deduplication, Telegram splitting/retry/commands, LLM fallback/circuit breaker
+and the dashboard.

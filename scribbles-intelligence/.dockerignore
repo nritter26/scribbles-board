@@ -1,0 +1,10 @@
+data/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+!.env.example
+README.md
+Dockerfile
+.dockerignore
