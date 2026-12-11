@@ -25,9 +25,9 @@ manifest.
 Browser (HTMX + Sortable + a little vanilla JS)
    |
    v
-Go binary ── SQLite (WAL) ── Litestream ── Garage bucket `board-backups`
+Go binary ── SQLite (WAL) ── Litestream ── Silo bucket `board-backups`
    |
-   ├── Garage S3 bucket `board-uploads` (images, pdf)
+   ├── Silo S3 bucket `board-uploads` (images, pdf)
    ├── GitHub REST API (read-only, 10 min cache)
    ├── Scribbles API  ── GET /events, POST /jobs/{id}/cancel|retry, POST /jobs
    ├── :8181 webhook listener  ◀── signed POST /hooks/scribbles
@@ -51,8 +51,8 @@ Go binary ── SQLite (WAL) ── Litestream ── Garage bucket `board-back
   (throttled to one revision per minute), wiki links and backlinks.
 - **`[[Doc title]]` wiki links** and **`BOARD-42` item autolinks**, with a
   rebuilt `links` table and a “Linked from” panel everywhere.
-- **Images**: paste or drop into any editor; uploads go to Garage (or local
-  disk when S3 is not configured), are content-addressed by SHA-256, and are
+- **Images**: paste or drop into any editor; uploads go to Silo MinIO (or
+  local disk when S3 is not configured), are content-addressed by SHA-256, and are
   served through `GET /files/{id}` so the bucket stays private.
 - **Ctrl+K command palette** over in-memory titles (projects, tasks, docs) plus
   actions, with a subsequence fuzzy matcher.
@@ -78,7 +78,7 @@ Go binary ── SQLite (WAL) ── Litestream ── Garage bucket `board-back
 - **Keyboard-first**: `Ctrl+K`, `j`/`k`, `Enter`, `e`, `x`, `g p`, `g d`, `g i`,
   `/`, `?`.
 - **Export** to a zip of markdown files with YAML front matter + attachments.
-- **Litestream** continuous backup to a second Garage bucket.
+- **Litestream** continuous backup to a second Silo bucket.
 - **Health** (`GET /healthz`), **Prometheus metrics** (`GET /metrics`), PWA
   manifest, responsive layout.
 - **Single-user auth**: bcrypt password from env, signed `HttpOnly` session
@@ -125,7 +125,7 @@ The default `.env` in this repository is pre-filled so the stack boots, with:
 
 - login password **`moscovy`** (change this before exposing the app),
 - an API token,
-- a valid Garage access key / secret,
+- a valid Silo (pgsty/minio) root user and password,
 - `GITHUB_TOKEN` intentionally blank.
 
 Open `http://<host>:8080` and sign in. PostgreSQL is not involved; all state is
@@ -165,10 +165,10 @@ docker compose up -d
 2. If your Portainer setup does not read `.env` automatically, paste the
    variables from `.env` into the stack’s **Environment variables** editor
    (they are referenced by `${...}` in the compose file).
-3. Ensure `garage.toml` and `litestream.yml` are present in the stack
-   directory; they are mounted read-only.
+3. Ensure `litestream.yml` is present in the stack directory; it is mounted
+   read-only.
 4. Deploy. Portainer builds the `board` image from the Dockerfile and starts
-   `board`, `garage`, the one-shot `garage-init`, and `litestream`.
+   `board`, `minio`, the one-shot `minio-init`, and `litestream`.
 5. Put a TLS reverse proxy in front of port `8080` (Caddy, Traefik, nginx).
    The session cookie is marked `Secure` automatically when the request is
    HTTPS or `X-Forwarded-Proto: https`.
@@ -178,37 +178,42 @@ yourself, then replace `build:` with the published `image:`.
 
 ---
 
-## Garage (S3) details
+## Silo MinIO (S3) details
 
-Garage v2.6 is started with `server --single-node --default-bucket`, which:
+The stack runs [Silo](https://silo.pgsty.com/), the community-maintained
+MinIO fork published as `pgsty/minio`. The server image is pinned with
+`MINIO_IMAGE` (`RELEASE.2026-08-04T00-00-00Z` by default).
 
-- configures a single-node layout automatically,
-- creates the default access key from `S3_ACCESS_KEY` / `S3_SECRET_KEY`,
-- creates the `board-uploads` bucket and grants the key access.
+`minio` starts Silo with `server /data --console-address ":9001"` and reads
+`MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` from `.env`. The S3 API listens on
+`9000` and the web console on `9001`; neither port is published.
 
-A one-shot `garage-init` container then creates `board-backups` and grants the
-same key read/write/owner on it. Nothing needs to be done manually. The
-upstream Garage image is distroless, so the init container is built from the
-`garage-init` target in the Dockerfile: Alpine plus the exact same Garage CLI
-binary.
-
-Inspect it:
+A one-shot `minio-init` container runs Silo's bundled `mcli`:
 
 ```bash
-docker compose exec garage /garage -c /etc/garage.toml status
-docker compose exec garage /garage -c /etc/garage.toml bucket list
-docker compose exec garage /garage -c /etc/garage.toml key list
+mcli mb --ignore-existing local/board-uploads local/board-backups
 ```
 
-The S3 API (3900) and admin API (3903) are **not published**; the board and
-Litestream reach Garage over the internal compose network. To use the admin API
-from your machine, temporarily publish `127.0.0.1:3903:3903` or use
+It creates both buckets idempotently and exits; the board and Litestream wait
+for it before starting. Nothing needs to be done manually.
+
+Inspect it (the container carries the root credentials):
+
+```bash
+docker compose exec minio sh -c \
+  'mcli alias set local http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" &&
+   mcli ls local && mcli du local'
+```
+
+The S3 API (9000) and console (9001) are **not published**; the board and
+Litestream reach Silo over the internal compose network. To open the console
+from your machine, temporarily publish `127.0.0.1:9001:9001` or use
 `docker compose exec`.
 
 The board uses path-style S3 requests with the region from `S3_REGION`
-(`garage` by default) and a custom endpoint.
+(`us-east-1` by default) and a custom endpoint.
 
-If you prefer not to use Garage, leave `S3_ENDPOINT` unset (or blank) and the
+If you prefer not to use Silo, leave `S3_ENDPOINT` unset (or blank) and the
 app stores uploads under `$BOARD_DATA_DIR/uploads` on the local volume. All
 upload/download routes behave identically.
 
@@ -225,10 +230,12 @@ All settings are environment variables (see `.env.example`).
 | `BOARD_DATA_DIR` | `./data` | Local upload storage when S3 is not configured |
 | `BOARD_PASSWORD_HASH` | — | bcrypt hash for web login (`board hash "pw"`) |
 | `BOARD_API_TOKEN` | — | Bearer token for `/api/v1` |
-| `S3_ENDPOINT` | — | Garage endpoint, e.g. `http://garage:3900` |
-| `S3_REGION` | `garage` | S3 region |
+| `S3_ENDPOINT` | — | Silo S3 endpoint, e.g. `http://minio:9000` |
+| `S3_REGION` | `us-east-1` | S3 region |
 | `S3_BUCKET` | `board-uploads` | Uploads bucket |
-| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | — | Garage key pair |
+| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | `MINIO_ROOT_*` | S3 key pair; compose maps the Silo root credentials |
+| `MINIO_IMAGE` | `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` | Silo server image |
+| `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` | — | Silo root credentials used by the board, init and Litestream |
 | `BOARD_MODE` | `pm` | `pm` or `ai`; `ai` enables all integration modules |
 | `BOARD_PROJECT_KEY` | `ML` | Project that receives automatic job cards |
 | `BOARD_PROJECT_NAME` | `Scribbles AI` | Display name of that project |
@@ -247,9 +254,6 @@ All settings are environment variables (see `.env.example`).
 | `BOARD_SCRIBBLES_URL` | `http://192.168.1.121:8181/main` | External “Scribbles” sidebar link |
 | `MAX_UPLOAD_MB` | `20` | Upload size limit |
 | `NTFY_URL` / `NTFY_TOPIC` | blank | Optional due-date reminders |
-| `GARAGE_RPC_SECRET` | compose only | Garage RPC secret |
-| `GARAGE_ADMIN_TOKEN` | compose only | Garage admin token |
-| `GARAGE_METRICS_TOKEN` | compose only | Garage metrics token |
 
 Auth is enabled when `BOARD_PASSWORD_HASH` is set. If it is empty, the UI is
 open and `/login` redirects to the dashboard — only use that for local
