@@ -123,6 +123,7 @@ type BoardView struct {
 	Total    int
 	Done     int
 	Archived bool
+	CSRF     string
 	// GitHub is the read-only repo snapshot, when the project is linked and a
 	// token is configured. GitHubError explains why it is missing.
 	GitHub      *github.Activity
@@ -283,6 +284,7 @@ type ProjectSettingsView struct {
 	Project          store.Project
 	States           []store.State
 	Repos            []RepoView
+	CSRF             string
 	GitHub           *github.Activity
 	GitHubConfigured bool
 	GitHubError      string

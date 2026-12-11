@@ -101,7 +101,7 @@ func (s *Server) handleBoard(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "board", p.Name, BoardView{
 		Project: p, Columns: cols, States: states, Labels: labels,
 		Total: total, Done: done, Archived: p.Archived,
-		GitHub: gh, GitHubError: ghErr,
+		CSRF: s.session(r).CSRF, GitHub: gh, GitHubError: ghErr,
 	})
 }
 
@@ -437,7 +437,7 @@ func (s *Server) handleProjectSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	states, _ := s.store.ListStates(ctx, p.ID)
-	view := ProjectSettingsView{Project: p, States: states, GitHubConfigured: s.gh.Configured()}
+	view := ProjectSettingsView{Project: p, States: states, CSRF: s.session(r).CSRF, GitHubConfigured: s.gh.Configured()}
 	if s.gh.Configured() {
 		view.GitHub, view.GitHubError = s.githubActivity(ctx, p)
 		repos, err := s.gh.Repos(ctx)
