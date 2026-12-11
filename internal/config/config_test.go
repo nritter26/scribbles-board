@@ -53,3 +53,34 @@ func TestUploadLimit(t *testing.T) {
 		t.Fatalf("bytes = %d", c.MaxUploadBytes())
 	}
 }
+
+func TestS3DefaultsForSilo(t *testing.T) {
+	t.Setenv("S3_REGION", "")
+	t.Setenv("S3_BUCKET", "")
+	c := Load()
+	if c.S3Region != "us-east-1" {
+		t.Fatalf("S3Region = %q, want us-east-1", c.S3Region)
+	}
+	if c.S3Bucket != "board-uploads" {
+		t.Fatalf("S3Bucket = %q, want board-uploads", c.S3Bucket)
+	}
+}
+
+func TestS3CredentialsFallBackToMinioRoot(t *testing.T) {
+	t.Setenv("S3_ACCESS_KEY", "")
+	t.Setenv("S3_SECRET_KEY", "")
+	t.Setenv("MINIO_ROOT_USER", "silo-user")
+	t.Setenv("MINIO_ROOT_PASSWORD", "silo-password")
+
+	c := Load()
+	if c.S3AccessKey != "silo-user" || c.S3SecretKey != "silo-password" {
+		t.Fatalf("credentials = %q/%q, want the MINIO_ROOT_* fallback", c.S3AccessKey, c.S3SecretKey)
+	}
+
+	t.Setenv("S3_ACCESS_KEY", "s3-key")
+	t.Setenv("S3_SECRET_KEY", "s3-secret")
+	c = Load()
+	if c.S3AccessKey != "s3-key" || c.S3SecretKey != "s3-secret" {
+		t.Fatalf("credentials = %q/%q, want S3_* to win", c.S3AccessKey, c.S3SecretKey)
+	}
+}
