@@ -79,8 +79,8 @@ func Load() Config {
 		S3Endpoint:   os.Getenv("S3_ENDPOINT"),
 		S3Region:     env("S3_REGION", "us-east-1"),
 		S3Bucket:     env("S3_BUCKET", "board-uploads"),
-		S3AccessKey:  os.Getenv("S3_ACCESS_KEY"),
-		S3SecretKey:  os.Getenv("S3_SECRET_KEY"),
+		S3AccessKey:  firstNonEmpty(os.Getenv("S3_ACCESS_KEY"), os.Getenv("MINIO_ROOT_USER")),
+		S3SecretKey:  firstNonEmpty(os.Getenv("S3_SECRET_KEY"), os.Getenv("MINIO_ROOT_PASSWORD")),
 		GitHubToken:  os.Getenv("GITHUB_TOKEN"),
 		HubURL:       externalURL("BOARD_HUB_URL", "http://192.168.1.121:9088/hub"),
 		ScribblesURL: externalURL("BOARD_SCRIBBLES_URL", "http://192.168.1.121:8181/main"),
@@ -174,6 +174,18 @@ func env(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// firstNonEmpty returns the first value that is not blank. Silo deployments
+// set MINIO_ROOT_USER / MINIO_ROOT_PASSWORD, while direct S3 deployments can
+// keep using S3_ACCESS_KEY / S3_SECRET_KEY.
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // externalURL reads an http(s) link from the environment. Anything else is
