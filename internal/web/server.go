@@ -251,6 +251,7 @@ func (s *Server) loadTemplates() error {
 		"configNumber": configNumber,
 		"mlflowParam":  mlflowParam,
 		"mlflowMetric": mlflowMetric,
+		"logTime":      logTime,
 		"metricValue":  metricValue,
 		"hasLabel": func(labels []store.Label, id int64) bool {
 			for _, l := range labels {
@@ -327,6 +328,7 @@ func (s *Server) routes() {
 	s.ui("GET /operations", s.handleOperations)
 	s.ui("GET /cluster", s.handleCluster)
 	s.ui("GET /mlflow", s.handleMLflow)
+	s.ui("GET /logs", s.handleLogs)
 	s.ui("GET /notifications", s.handleNotifications)
 	s.ui("POST /notifications/clear", s.handleNotificationsClear)
 	s.ui("POST /operations/request", s.handleOperationRequest)

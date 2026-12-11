@@ -836,3 +836,12 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(3px); 
 .check-unknown .check-state { color: var(--muted); }
 .artifact-list { display: flex; flex-direction: column; gap: 0.35rem; padding: 0; margin: 0; list-style: none; }
 .artifact-list li { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.log-filter { display: flex; gap: 0.75rem; align-items: flex-end; flex-wrap: wrap; }
+.log-filter .grow { flex: 1 1 20rem; }
+.log-filter .field { margin: 0; }
+.log-lines { display: flex; flex-direction: column; gap: 0.15rem; font-family: var(--mono, ui-monospace, monospace); font-size: 0.78rem; max-height: 70vh; overflow: auto; }
+.log-line { display: grid; grid-template-columns: 7.5rem 12rem 1fr; gap: 0.5rem; padding: 0.2rem 0; border-bottom: 1px solid color-mix(in srgb, currentColor 8%, transparent); }
+.log-ts { opacity: 0.6; }
+.log-labels { opacity: 0.55; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log-text { margin: 0; white-space: pre-wrap; word-break: break-word; }
+@media (max-width: 760px) { .log-line { grid-template-columns: 1fr; } .log-labels { display: none; } }

@@ -1,0 +1,57 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div>
+    <div class="crumbs"><a href="/">Projects</a> / <span>Operations</span></div>
+    <h1>Logs</h1>
+    <p class="muted">Live LogQL over the Loki server: worker epochs, Kubernetes pods and API errors.</p>
+  </div>
+  <div class="head-actions">
+    {{if .BaseURL}}<a class="btn ghost" href="{{.BaseURL}}" target="_blank" rel="noopener noreferrer">Open Loki ↗</a>{{end}}
+  </div>
+</div>
+
+{{if .Error}}<div class="flash error">{{.Error}}</div>{{end}}
+
+<form class="panel log-filter" method="get" action="/logs">
+  <div class="field grow">
+    <label for="q">LogQL query</label>
+    <input id="q" name="q" value="{{.Query}}" spellcheck="false" placeholder='{job=~".+"}'>
+  </div>
+  <div class="field">
+    <label for="range">Range</label>
+    <select id="range" name="range">
+      <option value="15m" {{if eq .Range "15m"}}selected{{end}}>15 minutes</option>
+      <option value="1h" {{if eq .Range "1h"}}selected{{end}}>1 hour</option>
+      <option value="6h" {{if eq .Range "6h"}}selected{{end}}>6 hours</option>
+      <option value="24h" {{if eq .Range "24h"}}selected{{end}}>24 hours</option>
+      <option value="7d" {{if eq .Range "7d"}}selected{{end}}>7 days</option>
+    </select>
+  </div>
+  <div class="field">
+    <button class="btn" type="submit">Run query</button>
+  </div>
+</form>
+
+{{if .JobID}}
+<p class="muted small">Showing lines that mention job <code>#{{.JobID}}</code>. <a href="/logs">Clear the job filter</a>.</p>
+{{end}}
+
+<section class="panel">
+  <div class="panel-head"><h2>Lines</h2><span class="pill">{{len .Entries}}</span></div>
+  {{if .Entries}}
+  <div class="log-lines">
+    {{range .Entries}}
+    <div class="log-line">
+      <span class="log-ts">{{logTime .Timestamp}}</span>
+      <span class="log-labels" title="{{.LabelsText}}">{{.LabelsText}}</span>
+      <pre class="log-text">{{.Line}}</pre>
+    </div>
+    {{end}}
+  </div>
+  {{else if not .Error}}
+  <p class="muted">No lines in this range. Widen the range or adjust the query.</p>
+  {{end}}
+</section>
+{{end}}
+{{end}}

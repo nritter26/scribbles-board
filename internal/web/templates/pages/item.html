@@ -88,7 +88,7 @@
       <div class="job-links">
         {{if .JobLinks.MLflow}}<a class="btn ghost small" href="{{.JobLinks.MLflow}}" target="_blank" rel="noopener">MLflow run ↗</a>{{end}}
         {{if .JobLinks.Grafana}}<a class="btn ghost small" href="{{.JobLinks.Grafana}}" target="_blank" rel="noopener">Grafana ↗</a>{{end}}
-        {{if .JobLinks.Loki}}<a class="btn ghost small" href="{{.JobLinks.Loki}}" target="_blank" rel="noopener">Loki logs ↗</a>{{end}}
+        {{if .JobLinks.Loki}}<a class="btn ghost small" href="/logs?job={{.Job.ScribblesID}}">Loki logs</a>{{end}}
         {{if .JobLinks.Workers}}<a class="btn ghost small" href="{{.JobLinks.Workers}}" target="_blank" rel="noopener">Worker ↗</a>{{end}}
       </div>
       <details class="job-duplicate">
