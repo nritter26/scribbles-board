@@ -176,7 +176,7 @@ kbd {
 .brand { display: flex; align-items: center; gap: 0.6rem; padding: 0.2rem 0.45rem 0.7rem; }
 .brand-mark {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 32px; height: 32px; border-radius: 8px;
+  width: 54px; height: 54px; border-radius: 12px;
   background: var(--accent); color: var(--on-accent);
   font-weight: 800; font-size: 1rem;
   box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 40%, transparent);
@@ -536,7 +536,7 @@ img.brand-mark {
 .login-wrap { min-height: 100vh; display: grid; place-items: center; padding: 1.5rem; background: radial-gradient(1000px 600px at 50% -10%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%), var(--bg); }
 .login-card { width: min(380px, 100%); background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 1.6rem; box-shadow: var(--shadow); }
 .login-brand { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.6rem; }
-.login-card .brand-mark { width: 36px; height: 36px; }
+.login-card .brand-mark { width: 61px; height: 61px; }
 .login-card .btn.wide { margin-top: 0.4rem; }
 
 /* ---------- palette ---------- */
