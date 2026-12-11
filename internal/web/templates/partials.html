@@ -68,6 +68,93 @@
 {{end}}
 {{end}}
 
+{{define "github_panel"}}
+{{if .GitHub}}
+<section class="panel github-panel">
+  <div class="panel-head">
+    <h2>GitHub</h2>
+    <a class="badge link" href="{{.GitHub.Repo.HTMLURL}}" target="_blank" rel="noopener noreferrer">
+      {{.GitHub.Repo.FullName}}{{if .GitHub.Repo.Private}} · private{{end}}
+    </a>
+  </div>
+  {{if .GitHub.Repo.Description}}<p class="muted">{{.GitHub.Repo.Description}}</p>{{end}}
+  <div class="gh-stats">
+    <span class="gh-stat"><strong>{{.GitHub.Repo.Stars}}</strong> stars</span>
+    <span class="gh-stat"><strong>{{.GitHub.Repo.Forks}}</strong> forks</span>
+    <span class="gh-stat"><strong>{{.GitHub.Repo.OpenIssues}}</strong> open issues</span>
+    {{if .GitHub.Repo.Language}}<span class="gh-stat">{{.GitHub.Repo.Language}}</span>{{end}}
+    {{if .GitHub.Repo.DefaultBranch}}<span class="gh-stat">branch <code>{{.GitHub.Repo.DefaultBranch}}</code></span>{{end}}
+    {{if .GitHub.Repo.PushedAt}}<span class="gh-stat">pushed {{relTime .GitHub.Repo.PushedAt}}</span>{{end}}
+  </div>
+  {{if .GitHub.Error}}<div class="flash error">{{.GitHub.Error}}</div>{{end}}
+
+  <div class="gh-grid">
+    <div class="gh-col">
+      <h3>Recent commits</h3>
+      <ul class="gh-list">
+        {{range .GitHub.Commits}}
+        <li>
+          <a href="{{.HTMLURL}}" target="_blank" rel="noopener noreferrer">
+            <span class="gh-item-title">{{.Message}}</span>
+            <span class="gh-meta">{{if .Author}}{{.Author}} · {{end}}{{relTime .Date}}</span>
+          </a>
+        </li>
+        {{else}}
+        <li class="muted">No commits available.</li>
+        {{end}}
+      </ul>
+    </div>
+    <div class="gh-col">
+      <h3>Open issues ({{len .GitHub.Issues}})</h3>
+      <ul class="gh-list">
+        {{range .GitHub.Issues}}
+        <li>
+          <a href="{{.HTMLURL}}" target="_blank" rel="noopener noreferrer">
+            <span class="gh-item-title">#{{.Number}} {{.Title}}</span>
+            <span class="gh-meta">{{if .Author}}{{.Author}} · {{end}}{{relTime .UpdatedAt}}{{if .Comments}} · {{.Comments}} comments{{end}}</span>
+          </a>
+        </li>
+        {{else}}
+        <li class="muted">No open issues.</li>
+        {{end}}
+      </ul>
+      <h3>Open pull requests ({{len .GitHub.Pulls}})</h3>
+      <ul class="gh-list">
+        {{range .GitHub.Pulls}}
+        <li>
+          <a href="{{.HTMLURL}}" target="_blank" rel="noopener noreferrer">
+            <span class="gh-item-title">#{{.Number}} {{.Title}}</span>
+            <span class="gh-meta">{{if .Author}}{{.Author}} · {{end}}{{relTime .UpdatedAt}}</span>
+          </a>
+        </li>
+        {{else}}
+        <li class="muted">No open pull requests.</li>
+        {{end}}
+      </ul>
+    </div>
+  </div>
+
+  <div class="gh-actions">
+    <a class="btn small ghost" href="{{.GitHub.Repo.HTMLURL}}" target="_blank" rel="noopener noreferrer">Code</a>
+    <a class="btn small ghost" href="{{.GitHub.Repo.HTMLURL}}/issues" target="_blank" rel="noopener noreferrer">Issues</a>
+    <a class="btn small ghost" href="{{.GitHub.Repo.HTMLURL}}/pulls" target="_blank" rel="noopener noreferrer">Pull requests</a>
+    <a class="btn small ghost" href="{{.GitHub.Repo.HTMLURL}}/actions" target="_blank" rel="noopener noreferrer">Actions</a>
+    <a class="btn small ghost" href="{{.GitHub.Repo.HTMLURL}}/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+    <form method="post" action="/projects/{{.Project.Key}}/repos/refresh" class="inline">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <button class="btn small" type="submit">Refresh</button>
+    </form>
+    <span class="muted small">Updated {{relTime .GitHub.FetchedAt}}</span>
+  </div>
+</section>
+{{else if .GitHubError}}
+<section class="panel github-panel">
+  <div class="panel-head"><h2>GitHub</h2></div>
+  <p class="muted">{{.GitHubError}}</p>
+</section>
+{{end}}
+{{end}}
+
 {{define "priority_select"}}
 <select name="priority">
   <option value="0">No priority</option>
