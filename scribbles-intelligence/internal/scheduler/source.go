@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"time"
 
 	"scribbles-intelligence/internal/analyzer"
 	"scribbles-intelligence/internal/collector"
@@ -39,6 +40,8 @@ func (s *CollectorSource) ClusterHealth(ctx context.Context) analyzer.ClusterHea
 	if s.Collector.Prometheus == nil || s.Collector.Prometheus.BaseURL == "" {
 		return h
 	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 	queries := []struct {
 		expr string
 		set  func(float64)

@@ -67,6 +67,9 @@ type Data struct {
 
 // Collect loads a snapshot, keeping partial data when a source is unavailable.
 func (h *Handler) Collect(ctx context.Context) Data {
+	// Bound a dashboard render even when an upstream blackholes requests.
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
 	now := h.Now()
 	data := Data{Now: now}
 	if h.Source == nil {
@@ -292,6 +295,8 @@ func (s CollectorSource) ClusterHealth(ctx context.Context) analyzer.ClusterHeal
 	if s.Collector.Prometheus == nil || s.Collector.Prometheus.BaseURL == "" {
 		return h
 	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	if v, ok, err := s.Collector.Prometheus.Scalar(ctx, `100 * (1 - avg(rate(host_cpu_seconds_total{mode="idle"}[5m])))`); err == nil && ok {
 		h.CPUPercent, h.HasCPU = v, true
 	}
