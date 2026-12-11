@@ -129,7 +129,7 @@ func runServer() {
 
 func storageLabel(cfg config.Config) string {
 	if cfg.UseS3() {
-		return "garage-s3"
+		return "silo-s3"
 	}
 	return "local"
 }
