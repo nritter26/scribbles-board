@@ -166,11 +166,23 @@ func (s *Server) handleGitHubRefresh(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// The same button lives on the board and in settings; only allow the two
+	// known project pages as a destination.
+	back := "/projects/" + p.Key + "/settings"
+	if v := r.PostFormValue("return_to"); v == "/projects/"+p.Key {
+		back = v
+	}
 	if _, err := s.gh.Refresh(r.Context()); err != nil {
-		s.errorRedirect(w, r, "/projects/"+p.Key+"/settings", err)
+		s.errorRedirect(w, r, back, err)
 		return
 	}
-	s.flashRedirect(w, r, "/projects/"+p.Key+"/settings", "Repository list refreshed")
+	if p.GitHubFullName != "" {
+		if _, err := s.gh.RefreshActivity(r.Context(), p.GitHubFullName); err != nil {
+			s.errorRedirect(w, r, back, err)
+			return
+		}
+	}
+	s.flashRedirect(w, r, back, "GitHub data refreshed")
 }
 
 // --- items ----------------------------------------------------------------

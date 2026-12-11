@@ -142,6 +142,7 @@
     <a class="btn small ghost" href="{{.GitHub.Repo.HTMLURL}}/releases" target="_blank" rel="noopener noreferrer">Releases</a>
     <form method="post" action="/projects/{{.Project.Key}}/repos/refresh" class="inline">
       <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <input type="hidden" name="return_to" value="{{.ReturnTo}}">
       <button class="btn small" type="submit">Refresh</button>
     </form>
     <span class="muted small">Updated {{relTime .GitHub.FetchedAt}}</span>
