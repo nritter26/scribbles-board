@@ -34,6 +34,11 @@ type Config struct {
 	NtfyURL   string
 	NtfyTopic string
 
+	// Telegram is optional. The bot token and chat id seed the settings row on
+	// first start; notifications stay off until enabled in the UI.
+	TelegramBotToken string
+	TelegramChatID   string
+
 	// Mode is "pm" for the plain Moscovy board or "ai" for the Scribbles
 	// Board, which adds job cards, runs, fleet and model views.
 	Mode string
@@ -76,21 +81,23 @@ type Config struct {
 // the binary can run locally without any external services.
 func Load() Config {
 	c := Config{
-		Addr:         env("BOARD_ADDR", ":8080"),
-		DBPath:       env("BOARD_DB_PATH", "./data/board.db"),
-		DataDir:      env("BOARD_DATA_DIR", "./data"),
-		PasswordHash: normalizeHash(os.Getenv("BOARD_PASSWORD_HASH")),
-		APIToken:     os.Getenv("BOARD_API_TOKEN"),
-		S3Endpoint:   os.Getenv("S3_ENDPOINT"),
-		S3Region:     env("S3_REGION", "us-east-1"),
-		S3Bucket:     env("S3_BUCKET", "board-uploads"),
-		S3AccessKey:  firstNonEmpty(os.Getenv("S3_ACCESS_KEY"), os.Getenv("MINIO_ROOT_USER")),
-		S3SecretKey:  firstNonEmpty(os.Getenv("S3_SECRET_KEY"), os.Getenv("MINIO_ROOT_PASSWORD")),
-		GitHubToken:  os.Getenv("GITHUB_TOKEN"),
-		HubURL:       externalURL("BOARD_HUB_URL", "http://192.168.1.121:9088/hub"),
-		ScribblesURL: externalURL("BOARD_SCRIBBLES_URL", "http://192.168.1.121:8181/main"),
-		NtfyURL:      os.Getenv("NTFY_URL"),
-		NtfyTopic:    os.Getenv("NTFY_TOPIC"),
+		Addr:             env("BOARD_ADDR", ":8080"),
+		DBPath:           env("BOARD_DB_PATH", "./data/board.db"),
+		DataDir:          env("BOARD_DATA_DIR", "./data"),
+		PasswordHash:     normalizeHash(os.Getenv("BOARD_PASSWORD_HASH")),
+		APIToken:         os.Getenv("BOARD_API_TOKEN"),
+		S3Endpoint:       os.Getenv("S3_ENDPOINT"),
+		S3Region:         env("S3_REGION", "us-east-1"),
+		S3Bucket:         env("S3_BUCKET", "board-uploads"),
+		S3AccessKey:      firstNonEmpty(os.Getenv("S3_ACCESS_KEY"), os.Getenv("MINIO_ROOT_USER")),
+		S3SecretKey:      firstNonEmpty(os.Getenv("S3_SECRET_KEY"), os.Getenv("MINIO_ROOT_PASSWORD")),
+		GitHubToken:      os.Getenv("GITHUB_TOKEN"),
+		HubURL:           externalURL("BOARD_HUB_URL", "http://192.168.1.121:9088/hub"),
+		ScribblesURL:     externalURL("BOARD_SCRIBBLES_URL", "http://192.168.1.121:8181/main"),
+		NtfyURL:          os.Getenv("NTFY_URL"),
+		NtfyTopic:        os.Getenv("NTFY_TOPIC"),
+		TelegramBotToken: os.Getenv("TELEGRAM_BOT_TOKEN"),
+		TelegramChatID:   os.Getenv("TELEGRAM_CHAT_ID"),
 
 		Mode:                  boardMode(os.Getenv("BOARD_MODE")),
 		ScribblesAPIURL:       strings.TrimRight(env("SCRIBBLES_API_URL", "http://127.0.0.1:8181"), "/"),

@@ -22,6 +22,7 @@ import (
 	"scribbles/internal/db"
 	"scribbles/internal/github"
 	"scribbles/internal/markdown"
+	"scribbles/internal/notify"
 	"scribbles/internal/scribbles"
 	"scribbles/internal/storage"
 	"scribbles/internal/store"
@@ -45,6 +46,7 @@ type Server struct {
 	scrib     *scribbles.Client
 	aiProject store.Project
 	links     scribbles.Links
+	notifier  *notify.Notifier
 
 	mux    *http.ServeMux
 	pages  map[string]*template.Template
@@ -85,6 +87,12 @@ func New(cfg config.Config) (*Server, error) {
 		started: time.Now(),
 		version: Version,
 	}
+	// Notification settings live in SQLite so they can be changed at runtime.
+	// Environment values only seed the first start; channels stay off.
+	s.notifier = notify.New(st, s.logger, cfg.NtfyURL, cfg.NtfyTopic, cfg.TelegramBotToken, cfg.TelegramChatID)
+	if err := notify.Seed(context.Background(), st, cfg.NtfyURL, cfg.NtfyTopic, cfg.TelegramBotToken, cfg.TelegramChatID); err != nil {
+		s.logger.Printf("notify: seed settings: %v", err)
+	}
 	if err := s.loadTemplates(); err != nil {
 		d.Close()
 		return nil, err
@@ -119,6 +127,7 @@ func (s *Server) setupAI() {
 		LinkTemplates:         s.links,
 		NtfyURL:               s.cfg.NtfyURL,
 		NtfyTopic:             s.cfg.NtfyTopic,
+		Notifier:              s.notifier,
 		Logger:                s.logger,
 		AlertWorkerOfflineMin: s.cfg.AlertWorkerOfflineMin,
 		AlertQueuedMin:        s.cfg.AlertQueuedMin,

@@ -18,7 +18,14 @@ import (
 	"scribbles/internal/store"
 )
 
-// Options wires the processor to the board project, link templates and ntfy.
+// Notifier delivers a board notification. internal/notify implements it with
+// the ntfy and Telegram channels configured in the UI.
+type Notifier interface {
+	Send(ctx context.Context, kind, title, body, tags string)
+}
+
+// Options wires the processor to the board project, link templates and
+// notifications.
 type Options struct {
 	ProjectID     int64
 	LinkTemplates Links
@@ -26,6 +33,10 @@ type Options struct {
 	NtfyTopic     string
 	BoardURL      string
 	Logger        *log.Logger
+	// Notifier takes precedence over the legacy ntfy URL/topic fields. The
+	// kind argument is one of job.succeeded, job.failed, job.group,
+	// worker.offline, job.queued or reminder.
+	Notifier Notifier
 
 	// Minutes before a silent worker or a stuck queued job is alerted on.
 	AlertWorkerOfflineMin int
@@ -264,12 +275,15 @@ func (p *Processor) Apply(ctx context.Context, ev Event) error {
 		})
 	}
 	if !replay && terminalFailure(job) {
-		p.notify(ctx, "Job failed",
+		p.notify(ctx, "job.failed", "Job failed",
 			fmt.Sprintf("#%d %s on %s: %s", job.ID, jobTitle(job),
 				emptyDash(job.WorkerID), failureSummary(job)), "rotating_light")
 	}
+	if !replay && strings.EqualFold(job.Status, "SUCCEEDED") {
+		p.notify(ctx, "job.succeeded", "Training finished", successSummary(job), "white_check_mark")
+	}
 	if !replay && groupFinished(ctx, p.st, job) {
-		p.notify(ctx, "Group finished",
+		p.notify(ctx, "job.group", "Group finished",
 			fmt.Sprintf("Group %s has finished", job.GroupID), "white_check_mark")
 	}
 	p.record(ctx, ev)
@@ -388,7 +402,7 @@ func (p *Processor) checkAlerts(ctx context.Context) {
 		if err != nil || time.Since(at).Minutes() < float64(offlineMin) {
 			continue
 		}
-		p.notify(ctx, "Worker offline",
+		p.notify(ctx, "worker.offline", "Worker offline",
 			fmt.Sprintf("%s has been offline for more than %d minutes", w.ID, offlineMin), "warning")
 		cardKey := "card_offline_" + w.ID
 		if cardSeen, _ := p.st.GetSetting(ctx, cardKey, ""); cardSeen != marker {
@@ -426,7 +440,7 @@ func (p *Processor) checkAlerts(ctx context.Context) {
 		if reason == "" {
 			continue
 		}
-		p.notify(ctx, "Job stuck in QUEUED",
+		p.notify(ctx, "job.queued", "Job stuck in QUEUED",
 			fmt.Sprintf("#%d %s has been queued for more than %d minutes: %s",
 				row.Job.ScribblesJobID, row.Title, queuedMin, reason), "hourglass")
 		_ = p.st.SetSetting(ctx, fmt.Sprintf("alert_queued_%d", row.Job.ScribblesJobID), marker)
@@ -559,8 +573,39 @@ func stringPtr(s string) *string {
 	return &s
 }
 
-// notify pushes a message to ntfy; it is a no-op when ntfy is not configured.
-func (p *Processor) notify(ctx context.Context, title, body, tags string) {
+// successSummary describes a finished run for the notification body.
+func successSummary(j Job) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "#%d %s finished", j.ID, jobTitle(j))
+	if j.WorkerID != "" {
+		fmt.Fprintf(&b, " on %s", j.WorkerID)
+	}
+	if j.DurationSeconds > 0 {
+		fmt.Fprintf(&b, " in %.1fs", j.DurationSeconds)
+	}
+	keys := make([]string, 0, len(j.Metrics))
+	for k := range j.Metrics {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	if len(keys) > 0 {
+		b.WriteString("\n")
+		for _, k := range keys {
+			if strings.Contains(strings.ToLower(k), "acc") || strings.Contains(strings.ToLower(k), "loss") {
+				fmt.Fprintf(&b, "\n%s: %s", k, strconv.FormatFloat(j.Metrics[k], 'g', 5, 64))
+			}
+		}
+	}
+	return b.String()
+}
+
+// notify pushes a message through the configured notifier, or the legacy ntfy
+// environment settings when no notifier is wired in.
+func (p *Processor) notify(ctx context.Context, kind, title, body, tags string) {
+	if p.opts.Notifier != nil {
+		p.opts.Notifier.Send(ctx, kind, title, body, tags)
+		return
+	}
 	if p.opts.NtfyURL == "" || p.opts.NtfyTopic == "" {
 		return
 	}

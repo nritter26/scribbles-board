@@ -1,22 +1,17 @@
 package web
 
 import (
-	"bytes"
 	"context"
-	"fmt"
-	"net/http"
-	"net/url"
-	"strings"
+	"strconv"
 	"time"
 
 	"scribbles/internal/store"
 )
 
-// StartReminders runs the optional ntfy due-date reminder loop.
+// StartReminders runs the optional due-date reminder loop. Reminders are sent
+// through the same notifier as job alerts, so enabling ntfy in settings is all
+// that is needed.
 func (s *Server) StartReminders(ctx context.Context) {
-	if s.cfg.NtfyURL == "" || s.cfg.NtfyTopic == "" {
-		return
-	}
 	go func() {
 		s.sendReminders(ctx)
 		ticker := time.NewTicker(6 * time.Hour)
@@ -33,19 +28,19 @@ func (s *Server) StartReminders(ctx context.Context) {
 }
 
 func (s *Server) sendReminders(ctx context.Context) {
+	if s.notifier == nil || !s.notifier.Enabled(ctx, "reminder") {
+		return
+	}
 	today := store.Today()
 	items, err := s.store.ListDue(ctx, today)
 	if err != nil {
 		return
 	}
-	base := strings.TrimRight(s.cfg.NtfyURL, "/")
-	target := base + "/" + url.PathEscape(s.cfg.NtfyTopic)
-	client := &http.Client{Timeout: 10 * time.Second}
 	for _, it := range items {
 		if it.CompletedAt != nil {
 			continue
 		}
-		key := fmt.Sprintf("ntfy_sent_%d", it.ID)
+		key := "ntfy_sent_" + strconv.FormatInt(it.ID, 10)
 		last, _ := s.store.GetSetting(ctx, key, "")
 		if last == today {
 			continue
@@ -54,21 +49,7 @@ func (s *Server) sendReminders(ctx context.Context) {
 		if it.DueDate != nil {
 			due = " (due " + *it.DueDate + ")"
 		}
-		body := fmt.Sprintf("%s: %s%s", it.Key(), it.Title, due)
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewBufferString(body))
-		if err != nil {
-			return
-		}
-		req.Header.Set("Title", "Moscovy reminder")
-		req.Header.Set("Tags", "warning")
-		resp, err := client.Do(req)
-		if err != nil {
-			s.logger.Printf("ntfy: %v", err)
-			continue
-		}
-		resp.Body.Close()
-		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-			_ = s.store.SetSetting(ctx, key, today)
-		}
+		s.notifier.Send(ctx, "reminder", "Moscovy reminder", it.Key()+": "+it.Title+due, "warning")
+		_ = s.store.SetSetting(ctx, key, today)
 	}
 }
