@@ -12,6 +12,7 @@ import (
 type Theme struct {
 	Name   string
 	Label  string
+	IsDark bool
 	Vars   map[string]string
 	Inline template.CSS
 }
@@ -134,12 +135,17 @@ func (s *Server) ResolveTheme(ctx context.Context) Theme {
 	} else {
 		name = "midnight"
 	}
-	return Theme{Name: name, Label: themeLabels[name], Vars: base, Inline: cssVars(base)}
+	return Theme{Name: name, Label: themeLabels[name], IsDark: darkThemes[name], Vars: base, Inline: cssVars(base, darkThemes[name])}
 }
 
-func cssVars(v map[string]string) template.CSS {
+func cssVars(v map[string]string, dark bool) template.CSS {
 	var b strings.Builder
 	b.WriteString(":root{")
+	if dark {
+		b.WriteString("color-scheme:dark;")
+	} else {
+		b.WriteString("color-scheme:light;")
+	}
 	order := []string{"bg", "surface", "surface2", "border", "text", "muted", "accent", "accent2", "sidebar"}
 	for _, k := range order {
 		b.WriteString("--")
