@@ -84,13 +84,19 @@ Go binary ── SQLite (WAL) ── Litestream ── Silo bucket `board-backup
 - **Single-user auth**: bcrypt password from env, signed `HttpOnly` session
   cookie, CSRF tokens, constant-time bearer token for the JSON API.
 - Optional **ntfy** due-date reminders.
-- **AI mode (this deployment)**: automatic job cards from Scribbles events,
-  status-to-column mapping, a **Needs attention** column, job badges (type,
-  accelerator, worker, attempt), a signed webhook listener on port 8181 with an
-  `?after=` catch-up cursor, a Runs table with filters, a Compare view (metrics
-  plus git commit/seed/hardware), a worker Fleet page, a Models registry, and
-  cancel/retry/submit actions that go through the Scribbles API. Notifications
-  fire on terminal failures and worker offline events.
+- **AI mode (this deployment)**: the full Scribbles operations surface — job
+  cards created by polling the real API, status-to-column mapping, a **Needs
+  attention** column, job badges (type, accelerator, worker, attempt), Runs and
+  Compare views, Fleet, Models, a **Cluster** dashboard, an **Operations**
+  console that can fire every Scribbles API route, MLflow experiments with
+  metrics/parameters/artifacts, a Loki log viewer, and cancel/retry/submit
+  actions. Notifications are configured in-app: ntfy publish and subscribe plus
+  an optional Telegram bot.
+- **Customizable projects**: icon (emoji), accent color, banner image, links,
+  rename/description, and drag-and-drop ordering on the dashboard.
+- **Label editor**: rename, recolor and delete labels from settings.
+- **Nightly-clean audit trail**: job cards are derived from the scheduler and
+  never drift; manual cards stay editable.
 
 ### Keyboard shortcuts
 
@@ -240,12 +246,15 @@ All settings are environment variables (see `.env.example`).
 | `BOARD_PROJECT_KEY` | `ML` | Project that receives automatic job cards |
 | `BOARD_PROJECT_NAME` | `Scribbles AI` | Display name of that project |
 | `SCRIBBLES_API_URL` | `http://127.0.0.1:8181` | Scribbles API base URL |
-| `SCRIBBLES_API_TOKEN` | blank | Dedicated service token (read + job actions) |
+| `SCRIBBLES_API_TOKEN` | blank | Dedicated service token; falls back to `WORKER_TOKEN` |
+| `WORKER_TOKEN` | blank | Token the API uses for worker routes (fallback above) |
+| `BOARD_PROMETHEUS_URL` | `http://192.168.1.121:9090` | Prometheus base URL for `/cluster` |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | blank | Defaults for the Telegram channel; the UI overrides them |
 | `HOOK_LISTEN` | blank | Webhook listener address, e.g. `:8181` |
 | `HOOK_SECRET` | blank | HMAC secret for `X-Scribbles-Signature` |
-| `BOARD_LINK_MLFLOW` | blank | URL template for the MLflow button |
-| `BOARD_LINK_GRAFANA` | blank | URL template for the Grafana dashboard |
-| `BOARD_LINK_LOKI` | blank | URL template for the Loki log query |
+| `BOARD_LINK_MLFLOW` | blank | MLflow base URL (`http://host:5000`) or a UI template; the MLflow page reads the API from it |
+| `BOARD_LINK_GRAFANA` | blank | URL template for the Grafana button |
+| `BOARD_LINK_LOKI` | blank | Loki base URL (`http://host:3100`) or a query template; the Logs page uses it |
 | `BOARD_LINK_WORKERS` | blank | URL template for the worker page |
 | `ALERT_WORKER_OFFLINE_MINUTES` | `10` | Silent-worker alert threshold |
 | `ALERT_QUEUED_MINUTES` | `15` | Stuck-queued alert threshold |
@@ -253,7 +262,7 @@ All settings are environment variables (see `.env.example`).
 | `BOARD_HUB_URL` | `http://192.168.1.121:9088/hub` | External “Mallard's Hub” sidebar link |
 | `BOARD_SCRIBBLES_URL` | `http://192.168.1.121:8181/main` | External “Scribbles” sidebar link |
 | `MAX_UPLOAD_MB` | `20` | Upload size limit |
-| `NTFY_URL` / `NTFY_TOPIC` | blank | Optional due-date reminders |
+| `NTFY_URL` / `NTFY_TOPIC` | blank | First-run defaults for the in-app Notifications channel |
 
 Auth is enabled when `BOARD_PASSWORD_HASH` is set. If it is empty, the UI is
 open and `/login` redirects to the dashboard — only use that for local
@@ -282,8 +291,37 @@ example the commits call), the rest of the panel still renders.
 
 `BOARD_MODE=ai` turns the board into the AI job board. The board is a mirror:
 Scribbles Cloud stays the source of truth for job state, MLflow for curves and
-model versions. If the SQLite file is lost, job cards are recreated by
-backfilling `GET /events`; only manual cards and docs need the backup.
+model versions. Every job card is keyed on `scribbles_job_id`, so applying the
+same job twice is idempotent, and a lost SQLite file is rebuilt from the API.
+
+The API contract this build targets is the one in the companion `scribs/`
+folder (FastAPI jobs + workers routers). That folder is a reference copy: it is
+ignored by git and Docker and is never compiled into the board.
+
+### How jobs reach the board
+
+Every 60 seconds the sync loop calls:
+
+| Call | Purpose |
+|---|---|
+| `GET /jobs?limit=200` | Create/update job cards and their status |
+| `GET /workers` | Refresh the Fleet view and worker alerts |
+| `GET /jobs/{job_id}/metrics` | Attach metric history to running and finished jobs |
+
+There is no `/events` outbox and no `/healthz` in the API. The sync cursor is
+the highest job id seen and is stored in `sync_state`; an empty job table
+triggers a full rebuild from `GET /jobs`. If the API is unreachable, the cards
+already on the board stay visible and the error is shown on the Operations
+page. The legacy signed webhook listener (`HOOK_LISTEN`) still exists for
+external senders, but nothing in the Scribbles API posts to it.
+
+Job responses use `job_id`, `job_status`, `config` (with the workload type in
+`config.type`), `execution_target` (`worker` or `kubernetes`), `requirements`,
+`attempt`, `max_attempts`, `worker_id`, `error` and `mlflow_run_id`. Workers use
+`worker_id`, `platform`, `architecture`, `runtime`, `agent_version`,
+`max_concurrent_jobs`, `available_memory_mb`, `capabilities`, `metadata`,
+`status` and `last_seen_at`. Worker routes require `WORKER_TOKEN`;
+`SCRIBBLES_API_TOKEN` falls back to it when no dedicated token is set.
 
 ### Job status to column
 
@@ -293,109 +331,120 @@ backfilling `GET /events`; only manual cards and docs need the backup.
 | `SUBMITTING` | In Progress | Kubernetes path |
 | `RUNNING` | In Progress | Worker, accelerator and attempt badges |
 | `SUCCEEDED` | Done | Final metrics saved in `run_snapshots` |
-| `FAILED` with `retry_scheduled` | In Progress | Badge: `retry scheduled` |
-| `FAILED` terminal | **Needs attention** | Labeled `failed`; ntfy notification |
+| `FAILED` with retry left | In Progress | Badge: `retry scheduled` |
+| `FAILED` terminal | **Needs attention** | Labeled `failed`; notification |
 | `CANCELLED` | Done | Labeled `cancelled` |
 
-Cards are keyed on `scribbles_job_id`, so applying the same event twice is
-idempotent. The board never moves a job card against the scheduler: job cards are
-excluded from drag and drop, Complete is rejected, and the move API returns
-`409` for them; Cancel / Retry call the Scribbles API instead. The project (`ML`
-by default) is created with a **Needs attention** column on first start.
+The project (`ML` by default) is created with a **Needs attention** column on
+first start. Job cards are scheduler-owned: drag and drop is disabled for them,
+Complete is rejected and the move API returns `409`; Cancel and Retry call the
+Scribbles API instead. Retry resubmits the stored `config` because the API has
+no retry route.
 
-### Webhook receiver on 8181
+### Operations console
 
-The webhook listener starts only when `BOARD_MODE=ai` and `HOOK_LISTEN` is set.
-It is a separate HTTP server from the UI, so it can be firewalled to the
-Scribbles API host. Never publish 8181 to the internet.
+`/operations` lists every route in the catalog with method, path, a summary
+and a sample body. Firing a route opens an inline result with status, duration
+and a pretty-printed JSON body. Path placeholders (`{job_id}`, `{worker_id}`)
+get their own inputs. The catalog mirrors the API exactly:
 
-```
-POST /hooks/scribbles
-X-Scribbles-Event-Id: evt_000142
-X-Scribbles-Signature: sha256=<hmac of raw body with HOOK_SECRET>
-Content-Type: application/json
-```
+| Group | Routes |
+|---|---|
+| Jobs | `GET /jobs`, `POST /jobs`, `GET /jobs/{job_id}`, `POST /jobs/{job_id}/cancel`, `GET /jobs/{job_id}/metrics` |
+| Workers (`WORKER_TOKEN`) | `GET /workers`, `POST /workers/register`, `GET /workers/{worker_id}`, `POST /workers/{worker_id}/heartbeat`, `POST /workers/{worker_id}/claim`, `GET /workers/{worker_id}/jobs`, `GET /workers/{worker_id}/capacity`, `GET /workers/{worker_id}/jobs/{job_id}/status`, `POST /workers/{worker_id}/jobs/{job_id}/metrics`, `POST .../complete`, `POST .../fail` |
+| Kubernetes | `GET /jobs?job_status=SUBMITTING`, `POST /jobs` with `execution_target: "kubernetes"`, `POST /jobs/{job_id}/cancel` |
 
-The board verifies the HMAC, answers `204` immediately and applies the event
-asynchronously. Bad signatures get `401`. Duplicate `X-Scribbles-Event-Id`
-values are ignored, and an event whose `seq` is not newer than the last applied
-event for that job is ignored. A batch in `{"events":[...]}` form is also
-accepted. The expected event payload is the one in the spec:
+The page also shows API reachability (a one-row `GET /jobs` probe), whether a
+token is configured, the sync cursor and the worker/template counts. The
+**Kubernetes controller** section explains the controller flow and submits a
+Kubernetes-targeted job; it does not pretend to control a controller it cannot
+reach.
+
+### Submitting and sweeping
+
+`/runs` submits the payload the API accepts:
 
 ```json
 {
-  "id": "evt_000142",
-  "seq": 142,
-  "type": "job.running",
-  "at": "2026-12-11T14:03:22Z",
-  "job": {
-    "id": 21, "type": "mnist_mlp", "status": "RUNNING",
-    "attempt": 1, "worker_id": "mallard-server2",
-    "accelerator": "cuda", "group_id": null, "title": "mnist 1650 test"
-  }
+  "config": {"type": "mnist_mlp", "epochs": 2, "batch_size": 64,
+             "learning_rate": 0.001, "hidden_size": 128},
+  "requirements": {"platforms": ["linux"], "architectures": ["x86_64"],
+                   "accelerator": "cpu", "min_memory_mb": 512, "min_vram_mb": 0},
+  "execution_target": "worker"
 }
 ```
 
-Event types used: `job.created`, `job.running`, `job.metrics`, `job.succeeded`,
-`job.failed`, `job.cancelled`, `worker.online`, `worker.offline`. `job.metrics`
-can carry a `metrics` object; terminal events can also carry `duration_seconds`,
-`hardware`, `git_commit`, `seed`, `mlflow_run_id` and `group_name`.
-
-Send the matching environment to the Scribbles API:
-
-| Side | Settings |
-|---|---|
-| Scribbles API | `BOARD_WEBHOOK_URL=http://<board-host>:8181/hooks/scribbles`, `BOARD_WEBHOOK_SECRET=<HOOK_SECRET>` |
-| Board | `HOOK_LISTEN=:8181`, `HOOK_SECRET=<same secret>` |
-
-### Catch-up cursor
-
-On startup and every 60 seconds the board calls `GET {SCRIBBLES_API_URL}/events?after=<cursor>`
-and applies anything the webhook missed. The cursor is the highest event `seq`
-and is stored in the `sync_state` table, so a restart resumes where it stopped.
-If the SQLite file is lost, an empty card table triggers a rebuild from
-`GET /jobs` (the `GET /jobs?updated_after=` form is also supported by the
-client); replayed rows do not send notifications. If the Scribbles API is
-unreachable, the card data already on the board stays visible and the error is
-recorded on the next successful sync.
+The form exposes the workload type plus a JSON config, the requirement fields
+above, and a target (`worker` or `kubernetes`). Templates store the same
+payload. A sweep expands a parameter grid into one job per combination (capped
+at 50) under a single `sweep-*` group and creates one collapsed group card. A
+job card can be duplicated with an edited config from its item page.
 
 ### Views and actions
 
-- **Board**: normal kanban plus the Needs attention column, job badges,
-  scheduler-owned cards and one collapsed **group card** per sweep with its
-  job cards as sub-tasks.
-- **Runs** (`/runs`): job table with group, worker, status and sort controls,
-  duration and the primary final metric.
-- **Compare** (`/compare`): pick up to six runs, compare final metrics side by
-  side plus a reproducibility block (job type, worker, hardware, duration,
-  commit, seed).
-- **Fleet** (`/fleet`): worker online status, job slots, free RAM/VRAM and last
-  heartbeat, plus active and queued jobs.
-- **Models** (`/models`): registered model versions with source job, MLflow
-  link and artifact URI.
-- **Item page**: a job panel with the scheduler fields and buttons for MLflow
-  run, Grafana dashboard, Loki logs and the worker page, built from
-  `BOARD_LINK_*` templates (`{job_id}`, `{run_id}`, `{worker_id}`,
-  `{group_id}`). Empty templates hide the button. **Write-up** creates a doc
-  pre-filled with the config, metrics, reproducibility fields and links.
-- **Submit**: `/runs` has a submit-from-template form that posts the type, JSON
-  config, tags and optional group to the Scribbles API; it can save the config
-  back as a template. A job card can be **duplicated with edited config** from
-  the item page.
-- **Sweeps**: `/runs` expands a parameter-grid JSON object into one job per
-  combination (capped at 50) under a single `sweep-*` group, which gets one
-  board card with the child jobs collapsed under it.
+- **Board**: kanban plus the Needs attention column, job badges, scheduler-owned
+  cards and one collapsed group card per sweep.
+- **Runs** (`/runs`): job table with status, worker, duration, primary metric,
+  filters and submit/sweep forms.
+- **Compare** (`/compare`): up to six runs side by side, final metrics plus a
+  reproducibility block (type, worker, hardware, duration, commit, seed).
+- **Fleet** (`/fleet`): worker status, slots, free RAM/VRAM and last heartbeat,
+  with active and queued jobs.
+- **Models** (`/models`): registered model versions with source job, MLflow and
+  artifact links.
+- **Operations** (`/operations`): route catalog, API console and the Kubernetes
+  controller section.
+- **Cluster** (`/cluster`): Prometheus checks for the API, workers, MLflow,
+  Loki, training activity and the board's own health; unreachable Prometheus
+  shows `unknown` instead of failing the page.
+- **MLflow** (`/mlflow`): recent runs with status, epochs, learning rate, train
+  loss and validation accuracy; one run shows every metric, hyperparameter and
+  downloadable artifact.
+- **Logs** (`/logs`): LogQL against Loki with a time range. A job's **Loki
+  logs** button opens this page filtered to that job id.
+- **Item page**: scheduler fields, metric history, and buttons for MLflow,
+  Grafana, Loki logs and the worker page, built from `BOARD_LINK_*` templates
+  (`{job_id}`, `{run_id}`, `{worker_id}`, `{group_id}`). **Write-up** creates a
+  doc pre-filled with config, metrics, reproducibility fields and links.
 
-All actions call the Scribbles API with `SCRIBBLES_API_TOKEN`. The board does
-not keep job state it cannot re-derive.
+### Notifications
 
-### Notifications and metrics
+`/notifications` (labelled **Notifications** in the sidebar) configures both
+channels inside the app; everything is stored in SQLite and nothing here has to
+be set through env. Both channels default to **off**.
 
-ntfy messages are sent for terminal job failures and when every job in a group
-has finished. Worker and queued-job alerts are threshold based: a worker is
-reported after `ALERT_WORKER_OFFLINE_MINUTES` without a heartbeat (and an
-automatic fleet card is created once per episode), and a `QUEUED` job after
-`ALERT_QUEUED_MINUTES` when no compatible online worker exists. `/metrics` adds:
+- **ntfy**: server URL, topic and event kinds. Publishing uses
+  `POST {url}/{topic}`. **Subscribe** additionally polls
+  `{url}/{topic}/json?poll=1&since=<timestamp>` every 30 seconds and stores
+  incoming messages on the Notifications page, so the board can both send and
+  receive. Any hosted or self-hosted ntfy works, e.g.
+  `http://192.168.1.121:8091/`.
+- **Telegram bot**: paste a bot token and chat id, pick events and enable it.
+  Training completion (`job.succeeded`) is on by default for Telegram; the
+  board's ntfy default is failures, group completion, fleet and reminders.
+  Tokens are masked in the UI and only cleared explicitly.
+
+Send a test from the channel card before relying on it. Event kinds are
+`job.succeeded`, `job.failed`, `job.group`, `worker.offline`, `job.queued` and
+`reminder`.
+
+### Customizing the board
+
+- **Projects**: name, description, emoji icon, accent color, banner image and
+  up to a handful of links (label + URL). Banners accept the same image
+  uploads as the editor. Dashboard order is drag and drop and is stored per
+  project.
+- **Labels**: the settings label editor renames, recolors and deletes labels;
+  items using a deleted label simply lose it.
+- **Tasks, docs, states, themes**: everything that was editable in `pm` mode
+  remains editable in `ai` mode. Job cards are the only deliberate exception.
+- **Notifications and integrations**: ntfy/Telegram in `/notifications`,
+  MLflow/Loki/Prometheus URLs through env (below) and in-app links.
+
+### Metrics
+
+`/metrics` exposes the board's own Prometheus counters on top of the cluster
+checks:
 
 ```
 scribbles_sync_cursor
@@ -405,19 +454,15 @@ scribbles_events_errors
 scribbles_jobs_failed_total
 ```
 
-Alert on sync lag through the existing Alertmanager.
-
 ### What is not implemented yet
 
-The webhook listener and event cursor are implemented, but the Scribbles side
-(events outbox, dispatcher, `GET /events`, the extra job columns) still has to
-ship for live events. The board does not implement the checkpoint browser,
-dataset registry, energy per run, worker benchmark history, calendar view or
-the dead-letter view; the Spec marks those as later work. The "no compatible
-worker" explanation is limited to what the worker heartbeat reports (online
-workers and free VRAM).
-
----
+The Scribbles API has no checkpoint browser, dataset registry, energy per run,
+worker benchmark history, calendar or dead-letter endpoint, so the board does
+not invent them. The Kubernetes controller is observed through job status only
+(`SUBMITTING` → `RUNNING`); it is not driven directly. ntfy subscriptions are
+poll-based, not a streaming connection. Alerts about a missing compatible
+worker are limited to what the worker heartbeat reports (online workers and
+free VRAM).
 
 ## Local development
 
@@ -489,6 +534,12 @@ All routes require `Authorization: Bearer <BOARD_API_TOKEN>`.
 | `GET` | `/api/v1/workers` |
 | `GET` | `/api/v1/models` |
 | `GET` | `/api/v1/sync` |
+| `GET/POST` | `/api/v1/labels` |
+| `PATCH/DELETE` | `/api/v1/labels/{id}` |
+| `POST` | `/api/v1/projects/reorder` |
+| `PATCH` | `/api/v1/projects/{id}/branding` |
+| `GET` | `/api/v1/operations/routes` |
+| `POST` | `/api/v1/operations/request` |
 
 Examples:
 
@@ -614,16 +665,23 @@ internal/
   github/             repo list + activity client, memory/SQLite caches
   markdown/           goldmark + bluemonday, wiki/item links, checklist counts
   storage/            Silo S3 + local-filesystem fallback
-  scribbles/          Scribbles API client, HMAC verification, event mapping,
-                      catch-up loop and job-card processor
-  store/              all SQLite queries (items, docs, jobs, runs, workers)
+  scribbles/          Scribbles API client, route catalog, polling sync and
+                      job-card processor
+  mlflow/             tracking-server client (runs, metrics, params, artifacts)
+  loki/               LogQL range-query client for the logs page
+  prometheus/         instant-query client for the cluster page
+  notify/             ntfy publish/subscribe and Telegram, stored settings
+  store/              all SQLite queries (items, docs, jobs, runs, workers,
+                      projects, notifications, settings)
   web/                routes, handlers, JSON API, export, themes, templates
     templates/        layout, partials, pages
     static/           app.css, app.js, embedded htmx + Sortable, icon,
                       muscovy.png and the bundled JetBrains Nerd Font files
 migrations/           numbered .sql files, applied at startup (002_ai.sql adds
                       job links, groups, snapshots, models, workers, sync state;
-                      003_ai_groups.sql adds group cards and job configs)
+                      003_ai_groups.sql adds group cards and job configs;
+                      004_notifications.sql adds the message inbox;
+                      005_project_branding.sql adds project presentation)
 litestream.yml        SQLite → Silo replication
 docker-compose.yml    board + minio + minio-init + litestream
 Dockerfile            multi-stage static build
@@ -634,8 +692,8 @@ Dockerfile            multi-stage static build
 ## Limitations / non-goals
 
 Multi-user accounts, permissions, real-time collaboration, two-way GitHub sync,
-custom fields and sprints are intentionally out of scope. Notifications are ntfy
-only. The GitHub integration is read-only, and the board never writes job state
-on its own: every change comes from a Scribbles event or an API action. The
-checkpoint browser, dataset registry, energy monitoring and dead-letter view
-described in "later" in the spec are not built yet.
+custom fields and sprints are intentionally out of scope. Notifications are
+ntfy and Telegram. The GitHub integration is read-only, and the board never
+writes scheduler job state on its own: job cards change only from API polling
+or an explicit API action. Checkpoints, datasets, energy monitoring and the
+dead-letter view have no API to read from, so they are not built.
