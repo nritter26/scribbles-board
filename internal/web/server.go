@@ -425,6 +425,14 @@ func (s *Server) routes() {
 	s.api("GET /api/v1/workers", s.apiWorkers)
 	s.api("GET /api/v1/models", s.apiModels)
 	s.api("GET /api/v1/sync", s.apiSync)
+	s.api("GET /api/v1/labels", s.apiLabels)
+	s.api("POST /api/v1/labels", s.apiLabels)
+	s.api("PATCH /api/v1/labels/{id}", s.apiLabel)
+	s.api("DELETE /api/v1/labels/{id}", s.apiLabel)
+	s.api("POST /api/v1/projects/reorder", s.apiProjectsReorder)
+	s.api("PATCH /api/v1/projects/{id}/branding", s.apiProjectBranding)
+	s.api("GET /api/v1/operations/routes", s.apiOperationRoutes)
+	s.api("POST /api/v1/operations/request", s.apiOperationRequest)
 }
 
 // Handler returns the root handler with logging, recovery and security
