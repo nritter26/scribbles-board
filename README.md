@@ -5,7 +5,10 @@ side by side, images pasted into either, and projects optionally linked to a
 GitHub repo. One Go binary, one SQLite file, one container.
 
 Ships dark-first with the **Midnight** palette (`#0D0B1A`) and seven curated
-white / black / red themes plus a fully editable custom theme.
+white / black / red themes plus a fully editable custom theme. The whole UI is
+set in **JetBrains Mono Nerd Font** (bundled, no external font CDN) and uses the
+Muscovy mark from `muscovy.png` in the sidebar, login card, favicon and PWA
+manifest.
 
 ```
 Browser (HTMX + Sortable + a little vanilla JS)
@@ -44,6 +47,17 @@ Go binary ── SQLite (WAL) ── Litestream ── Garage bucket `board-back
 - **GitHub repo linking** from a dropdown backed by `GET /user/repos`
   (paginated, `per_page=100&sort=pushed`, cached in memory + SQLite for 10 min,
   manual refresh).
+- **GitHub activity panel** on the board and project settings: repository
+  description, stars, forks, open-issue count, language, default branch and
+  last-push time, the 10 most recent commits, and open issues and pull requests
+  split apart, each linking back to GitHub. Quick links to Code, Issues, Pull
+  requests, Actions and Releases are included. The snapshot is cached for 10
+  minutes and can be refreshed from the panel or with `?refresh=1` on the API.
+  Everything is read-only and a failure on one section (for example commits)
+  still shows the rest.
+- **External sidebar shortcuts** configured with `BOARD_HUB_URL` and
+  `BOARD_SCRIBBLES_URL` (Mallard's Hub and Scribbles by default), so moving a
+  companion service to a new host or port only needs an env change.
 - **Inbox / quick capture**, including `POST /api/v1/capture` and a CLI.
 - **Theme system**: Midnight, Crimson, Obsidian, Ember, Ash, Paper, Noir, plus
   a custom palette editor saved in SQLite.
