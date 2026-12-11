@@ -142,36 +142,38 @@ func normalizeTime(v string) string {
 // (worker_id, status, available_memory_mb, last_seen_at) and the legacy event
 // shape (id, online, job_slots, free_ram_mb, last_heartbeat).
 type Worker struct {
-	ID            string `json:"id"`
-	Online        bool   `json:"online"`
-	JobSlots      int    `json:"job_slots"`
-	FreeRAMMB     int    `json:"free_ram_mb"`
-	FreeVRAMMB    int    `json:"free_vram_mb"`
-	LastHeartbeat string `json:"last_heartbeat"`
-	Platform      string `json:"platform"`
-	Architecture  string `json:"architecture"`
-	Runtime       string `json:"runtime"`
-	Status        string `json:"status"`
+	ID            string         `json:"id"`
+	Online        bool           `json:"online"`
+	JobSlots      int            `json:"job_slots"`
+	FreeRAMMB     int            `json:"free_ram_mb"`
+	FreeVRAMMB    int            `json:"free_vram_mb"`
+	LastHeartbeat string         `json:"last_heartbeat"`
+	Platform      string         `json:"platform"`
+	Architecture  string         `json:"architecture"`
+	Runtime       string         `json:"runtime"`
+	Status        string         `json:"status"`
+	Capabilities  map[string]any `json:"capabilities"`
 }
 
 // UnmarshalJSON maps the worker API response onto the board's fleet fields.
 func (w *Worker) UnmarshalJSON(data []byte) error {
 	var raw struct {
-		ID                string `json:"id"`
-		WorkerID          string `json:"worker_id"`
-		Online            *bool  `json:"online"`
-		JobSlots          int    `json:"job_slots"`
-		MaxConcurrentJobs int    `json:"max_concurrent_jobs"`
-		FreeRAMMB         int    `json:"free_ram_mb"`
-		AvailableMemoryMB int    `json:"available_memory_mb"`
-		FreeVRAMMB        int    `json:"free_vram_mb"`
-		AvailableVRAMMB   *int   `json:"available_vram_mb"`
-		LastHeartbeat     string `json:"last_heartbeat"`
-		LastSeenAt        string `json:"last_seen_at"`
-		Platform          string `json:"platform"`
-		Architecture      string `json:"architecture"`
-		Runtime           string `json:"runtime"`
-		Status            string `json:"status"`
+		ID                string         `json:"id"`
+		WorkerID          string         `json:"worker_id"`
+		Online            *bool          `json:"online"`
+		JobSlots          int            `json:"job_slots"`
+		MaxConcurrentJobs int            `json:"max_concurrent_jobs"`
+		FreeRAMMB         int            `json:"free_ram_mb"`
+		AvailableMemoryMB int            `json:"available_memory_mb"`
+		FreeVRAMMB        int            `json:"free_vram_mb"`
+		AvailableVRAMMB   *int           `json:"available_vram_mb"`
+		LastHeartbeat     string         `json:"last_heartbeat"`
+		LastSeenAt        string         `json:"last_seen_at"`
+		Platform          string         `json:"platform"`
+		Architecture      string         `json:"architecture"`
+		Runtime           string         `json:"runtime"`
+		Status            string         `json:"status"`
+		Capabilities      map[string]any `json:"capabilities"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
@@ -180,7 +182,7 @@ func (w *Worker) UnmarshalJSON(data []byte) error {
 		ID: raw.ID, JobSlots: raw.JobSlots, FreeRAMMB: raw.FreeRAMMB,
 		FreeVRAMMB: raw.FreeVRAMMB, LastHeartbeat: normalizeTime(raw.LastHeartbeat),
 		Platform: raw.Platform, Architecture: raw.Architecture, Runtime: raw.Runtime,
-		Status: raw.Status,
+		Status: raw.Status, Capabilities: raw.Capabilities,
 	}
 	if w.ID == "" {
 		w.ID = raw.WorkerID
@@ -198,6 +200,15 @@ func (w *Worker) UnmarshalJSON(data []byte) error {
 	}
 	if w.FreeVRAMMB == 0 && raw.AvailableVRAMMB != nil {
 		w.FreeVRAMMB = *raw.AvailableVRAMMB
+	}
+	// The worker reports free VRAM inside capabilities.gpu; the list response
+	// has no top-level VRAM field.
+	if w.FreeVRAMMB == 0 {
+		if gpu, ok := raw.Capabilities["gpu"].(map[string]any); ok {
+			if v, ok := gpu["available_vram_mb"].(float64); ok && v > 0 {
+				w.FreeVRAMMB = int(v)
+			}
+		}
 	}
 	if w.LastHeartbeat == "" {
 		w.LastHeartbeat = normalizeTime(raw.LastSeenAt)
