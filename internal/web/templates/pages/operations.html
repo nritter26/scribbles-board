@@ -1,0 +1,132 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div>
+    <div class="crumbs"><a href="/">Projects</a> / <span>Operations</span></div>
+    <h1>Operations</h1>
+    <p class="muted">Every Scribbles Cloud API route, the Kubernetes controller path, live training metrics and the available worker nodes.</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn ghost" href="#api">API routes</a>
+    <a class="btn ghost" href="#k8s">Kubernetes</a>
+    <a class="btn ghost" href="/fleet">Fleet</a>
+  </div>
+</div>
+
+<section class="panel op-status">
+  <div class="panel-head">
+    <h2>API connection</h2>
+    {{if .PingOK}}<span class="pill ok-pill">reachable · {{.PingCode}}</span>{{else}}<span class="pill danger-pill">unreachable</span>{{end}}
+  </div>
+  <div class="op-status-grid">
+    <div class="op-stat"><span class="op-stat-label">Base URL</span><code>{{.BaseURL}}</code></div>
+    <div class="op-stat"><span class="op-stat-label">Service token</span><span>{{if .TokenSet}}configured{{else}}<span class="danger-text">missing SCRIBBLES_API_TOKEN</span>{{end}}</span></div>
+    <div class="op-stat"><span class="op-stat-label">Event cursor</span><span>{{.Cursor}}{{if not .CursorOK}} <span class="muted small">(no successful sync yet)</span>{{end}}</span></div>
+    <div class="op-stat"><span class="op-stat-label">Events applied</span><span>{{.Applied}}</span></div>
+    <div class="op-stat"><span class="op-stat-label">Sync lag</span><span>{{.LagSecond}}s</span></div>
+    <div class="op-stat"><span class="op-stat-label">Sync errors</span><span>{{.Errors}}</span></div>
+  </div>
+  {{if .PingError}}<div class="flash error">API check failed: {{.PingError}}</div>{{end}}
+  {{if .LastError}}<div class="flash error">Last sync error: {{.LastError}}</div>{{end}}
+</section>
+
+<section class="panel" id="k8s">
+  <div class="panel-head">
+    <h2>Kubernetes controller</h2>
+    <span class="pill">{{.K8sActive}} active · {{.Submitting}} submitting</span>
+  </div>
+  <p class="muted">
+    Training can run on either execution path. Pull workers claim jobs themselves; the Kubernetes
+    controller claims jobs with <code>execution_target: "k8s"</code>, creates Kubernetes Jobs and moves
+    them through <code>SUBMITTING</code> to <code>RUNNING</code>. The controller is not an HTTP endpoint:
+    it reacts to the shared job queue, so jobs submitted here appear on this list and on the board.
+    <code>ENABLE_K8S_CONTROLLER</code> is set on the Scribbles deployment.
+  </p>
+  {{if .K8sJobs}}
+  <div class="table-wrap">
+  <table class="data-table">
+    <thead><tr><th>Job</th><th>Type</th><th>Status</th><th>Worker / node</th><th>Accelerator</th><th>Updated</th></tr></thead>
+    <tbody>
+    {{range .K8sJobs}}
+    <tr>
+      <td><a href="{{.URL}}">{{.Key}}</a> <span class="muted small">{{.Title}}</span></td>
+      <td>{{if .Job.JobType}}<code>{{.Job.JobType}}</code>{{else}}—{{end}}</td>
+      <td><span class="job-status {{lower .Job.LastStatus}}">{{.Job.LastStatus}}</span></td>
+      <td>{{if .Job.WorkerID}}{{.Job.WorkerID}}{{else}}controller{{end}}</td>
+      <td>{{if .Job.Accelerator}}{{.Job.Accelerator}}{{else}}—{{end}}</td>
+      <td>{{relTime .Job.UpdatedAt}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+  <p class="muted">No Kubernetes-path jobs have been seen yet.</p>
+  {{end}}
+</section>
+
+<section class="panel" id="training">
+  <div class="panel-head">
+    <h2>Training metrics</h2>
+    <span class="pill">{{.RunCount}} runs</span>
+  </div>
+  <p class="muted">Final metrics reported by workers. Full curves, hyperparameters and artifacts live in MLflow{{if .MLflowBase}} (<a href="/mlflow">browse</a>){{end}}.</p>
+  {{if .Jobs}}
+  <div class="table-wrap">
+  <table class="data-table metrics-table">
+    <thead>
+      <tr><th>Job</th><th>Type</th><th>Status</th><th>Epochs</th><th>LR</th><th>Train loss</th><th>Train acc</th><th>Test loss</th><th>Test acc</th><th>MLflow</th></tr>
+    </thead>
+    <tbody>
+    {{range .Jobs}}
+    <tr>
+      <td><a href="{{.URL}}">{{.Key}}</a></td>
+      <td>{{if .Job.JobType}}<code>{{.Job.JobType}}</code>{{else}}—{{end}}</td>
+      <td><span class="job-status {{lower .Job.LastStatus}}">{{.Job.LastStatus}}</span></td>
+      <td>{{with configNumber .Job.Config "epochs"}}{{.}}{{else}}—{{end}}</td>
+      <td>{{with configNumber .Job.Config "learning_rate"}}{{.}}{{else}}—{{end}}</td>
+      <td>{{metricValue .Snapshot "train_loss" "training_loss"}}</td>
+      <td>{{metricValue .Snapshot "train_acc" "training_accuracy" "train_accuracy" "val_acc" "validation_accuracy"}}</td>
+      <td>{{metricValue .Snapshot "test_loss" "val_loss" "validation_loss"}}</td>
+      <td>{{metricValue .Snapshot "test_acc" "test_accuracy" "val_acc" "validation_accuracy"}}</td>
+      <td>{{if .Job.MLFlowRunID}}<a href="/mlflow?run={{.Job.MLFlowRunID}}">run ↗</a>{{else}}—{{end}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+  <p class="muted">No runs yet. Submit a job and its metrics will appear here as workers report them.</p>
+  {{end}}
+</section>
+
+<section class="panel" id="workers">
+  <div class="panel-head">
+    <h2>Available worker nodes</h2>
+    <span class="pill">{{.Online}} online · {{.Offline}} offline</span>
+  </div>
+  {{if .Workers}}
+  <div class="table-wrap">
+  <table class="data-table">
+    <thead><tr><th>Worker</th><th>Status</th><th>Job slots</th><th>Free RAM</th><th>Free VRAM</th><th>Last heartbeat</th></tr></thead>
+    <tbody>
+    {{range .Workers}}
+    <tr>
+      <td><code>{{.ID}}</code></td>
+      <td>{{if .Online}}<span class="status-dot" aria-hidden="true"></span> online{{else}}<span class="job-status failed">offline</span>{{end}}</td>
+      <td>{{.JobSlots}}</td>
+      <td>{{.FreeRAMMB}} MB</td>
+      <td>{{.FreeVRAMMB}} MB</td>
+      <td>{{if .LastHeartbeat}}{{relTime (derefStr .LastHeartbeat)}}{{else}}—{{end}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  <p class="muted small">Per-worker capacity and memory/VRAM reservations are available through <code>GET /workers/&lt;id&gt;/capacity</code> in the API console below.</p>
+  {{else}}
+  <p class="muted">No workers registered. The fleet fills in from worker heartbeats.</p>
+  {{end}}
+</section>
+{{end}}
+{{end}}

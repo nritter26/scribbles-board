@@ -239,6 +239,8 @@ func (s *Server) loadTemplates() error {
 			}
 			return *v
 		},
+		"configNumber": configNumber,
+		"metricValue":  metricValue,
 		"hasLabel": func(labels []store.Label, id int64) bool {
 			for _, l := range labels {
 				if l.ID == id {
@@ -311,6 +313,7 @@ func (s *Server) routes() {
 	s.ui("GET /compare", s.handleCompare)
 	s.ui("GET /fleet", s.handleFleet)
 	s.ui("GET /models", s.handleModels)
+	s.ui("GET /operations", s.handleOperations)
 
 	// Project actions.
 	s.ui("POST /projects", s.handleProjectCreate)
