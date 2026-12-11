@@ -32,11 +32,18 @@ const page = `<!doctype html>
   .status.succeeded, .status.online { color:var(--good); border-color:rgba(67,209,158,.35); background:rgba(67,209,158,.08); }
   .status.failed { color:var(--bad); border-color:rgba(255,107,129,.35); background:rgba(255,107,129,.08); }
   .status.running, .status.submitting { color:var(--accent); border-color:rgba(122,162,255,.35); background:rgba(122,162,255,.08); }
-  .charts { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:12px; }
+  .charts { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:12px; }
   .chart { padding:14px 16px; }
-  .chart .head { display:flex; justify-content:space-between; color:var(--muted); font-size:12px; margin-bottom:8px; }
-  .spark { width:100%; height:64px; color:var(--accent); }
-  .spark.acc { color:var(--good); }
+  .chart .head { display:flex; justify-content:space-between; gap:10px; color:var(--muted); font-size:12px; margin-bottom:8px; }
+  .chart .head strong { color:var(--text); font-weight:600; }
+  .chart-svg { width:100%; height:132px; display:block; }
+  .chart-svg .grid { stroke:var(--line); stroke-width:1; stroke-dasharray:2 4; }
+  .chart-svg .axis { fill:var(--muted); font-size:9px; font-variant-numeric:tabular-nums; }
+  .legend { display:flex; flex-wrap:wrap; gap:6px 16px; margin-top:8px; font-size:12px; color:var(--muted); }
+  .legend i { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:5px; }
+  .legend b { color:var(--text); font-weight:600; font-variant-numeric:tabular-nums; }
+  .bar { height:5px; background:var(--panel2); border-radius:999px; overflow:hidden; margin-top:5px; min-width:70px; }
+  .bar span { display:block; height:100%; background:var(--accent); border-radius:999px; }
   .warn { background:rgba(255,200,87,.08); border:1px solid rgba(255,200,87,.3); color:var(--warn); padding:10px 14px; border-radius:10px; margin-bottom:16px; }
   .warn ul { margin:0; padding-left:18px; }
   .muted { color:var(--muted); }
@@ -63,35 +70,66 @@ const page = `<!doctype html>
   <div class="card"><div class="label">Recent runs</div><div class="value">{{len .Runs}}</div></div>
 </section>
 
-<h2>Latest training curves · MLflow</h2>
-{{if .ChartRun}}
+<h2>Training curves · MLflow{{if .ChartRunName}} · charting {{.ChartRunName}}{{end}}</h2>
+{{if .Charts}}
 <div class="charts">
+{{range .Charts}}
   <div class="panel chart">
-    <div class="head"><span>{{if .LossKey}}{{.LossKey}}{{else}}loss{{end}}</span><span>{{if .Loss}}last {{.LossLast}}{{else}}no history{{end}}</span></div>
-    {{if .Loss}}{{spark .Loss}}{{else}}<div class="empty">MLflow did not return a loss series for this run.</div>{{end}}
+    <div class="head"><strong>{{.Title}}</strong><span>{{.Steps}}</span></div>
+    {{chartSVG .}}
+    <div class="legend">{{range .Series}}<span><i style="background:{{.Color}}"></i>{{.Key}} · last <b>{{.Last}}</b> <span class="muted">min {{.Min}} · max {{.Max}}</span></span>{{end}}</div>
   </div>
-  <div class="panel chart">
-    <div class="head"><span>{{if .AccKey}}{{.AccKey}}{{else}}accuracy{{end}}</span><span>{{if .Accuracy}}last {{.AccLast}}{{else}}no history{{end}}</span></div>
-    {{if .Accuracy}}{{spark .Accuracy}}{{else}}<div class="empty">MLflow did not return an accuracy series for this run.</div>{{end}}
-  </div>
+{{end}}
 </div>
+{{else if .ChartRun}}<div class="panel empty">MLflow returned no metric history for this run.</div>
 {{else}}<div class="panel empty">No MLflow run was available for charting.</div>{{end}}
 
 <h2>Experiment runs · MLflow</h2>
 <div class="panel">
 {{if .Runs}}<table>
-<thead><tr><th>Run</th><th>Status</th><th>Loss</th><th>Accuracy</th><th>Started</th></tr></thead>
+<thead><tr><th>Run</th><th>Status</th><th>Loss</th><th>Accuracy</th><th>Started</th><th></th></tr></thead>
 <tbody>{{range .Runs}}<tr>
   <td><strong>{{if .Name}}{{.Name}}{{else}}{{.ID}}{{end}}</strong><div class="sub">{{paramSummary .Params}}</div></td>
   <td><span class="status {{lower .Status}}">{{.Status}}</span></td>
   <td class="num">{{lossValue .}}</td>
   <td class="num">{{accValue .}}</td>
   <td class="num muted">{{short .StartTime}}</td>
+  <td class="num">{{if eq .ID $.ChartRun}}<span class="muted">charting</span>{{else}}<a href="/dashboard?run={{.ID}}">chart</a>{{end}}</td>
 </tr>{{end}}</tbody>
 </table>{{else}}<div class="empty">MLflow returned no runs.</div>{{end}}
 </div>
 
-<h2>Worker capacity · Scribbles + Prometheus</h2>
+<h2>Worker load · Prometheus</h2>
+<div class="panel">
+{{if .WorkerLoad}}<table>
+<thead><tr><th>Worker</th><th>Type</th><th>CPU</th><th>Memory</th><th>Pods</th><th>GPUs</th></tr></thead>
+<tbody>{{range .WorkerLoad}}<tr>
+  <td><strong>{{.Worker}}</strong></td>
+  <td class="muted">{{if .Type}}{{.Type}}{{else}}—{{end}}</td>
+  <td>{{if .HasCPU}}<div class="num">{{pct .CPUPercent}}</div>{{bar .CPUPercent}}{{else}}<span class="muted">—</span>{{end}}</td>
+  <td>{{if .HasMemory}}<div class="num">{{pct .MemoryPercent}}</div>{{bar .MemoryPercent}}{{else}}<span class="muted">—</span>{{end}}</td>
+  <td class="num">{{if .HasPods}}{{.Pods}}{{else}}<span class="muted">—</span>{{end}}</td>
+  <td class="num">{{if .HasGPUs}}{{.GPUs}}{{else}}<span class="muted">—</span>{{end}}</td>
+</tr>{{end}}</tbody>
+</table>{{else}}<div class="empty">Prometheus returned no worker metrics.</div>{{end}}
+</div>
+
+{{if .GPUs}}
+<h2>GPU exporters · Prometheus</h2>
+<div class="panel">
+<table>
+<thead><tr><th>Exporter</th><th>Utilisation</th><th>VRAM used</th><th>Temperature</th></tr></thead>
+<tbody>{{range .GPUs}}<tr>
+  <td><strong>{{.Name}}</strong></td>
+  <td>{{if .HasUtil}}<div class="num">{{pct .UtilPercent}}</div>{{bar .UtilPercent}}{{else}}<span class="muted">—</span>{{end}}</td>
+  <td>{{if .HasVRAM}}<div class="num">{{pct .VRAMPercent}}</div>{{bar .VRAMPercent}}{{else}}<span class="muted">—</span>{{end}}</td>
+  <td class="num">{{if .HasTemp}}{{num .TempC}} °C{{else}}<span class="muted">—</span>{{end}}</td>
+</tr>{{end}}</tbody>
+</table>
+</div>
+{{end}}
+
+<h2>Worker capacity · Scribbles</h2>
 <div class="panel">
 {{if .Workers}}<table>
 <thead><tr><th>Worker</th><th>Status</th><th>Slots</th><th>GPU</th><th>Free VRAM</th><th>Free RAM</th><th>Last seen</th></tr></thead>

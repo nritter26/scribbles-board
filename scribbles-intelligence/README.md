@@ -43,9 +43,14 @@ are stored in SQLite before delivery, so a restart cannot repost a report.
 
 `http://<host>:8090/dashboard` is a read-only page with:
 
-- the two relevant training curves from the latest MLflow run (loss and
-  accuracy),
-- recent MLflow experiment runs with params, loss and accuracy,
+- loss and accuracy curves with a shared scale, axis labels and one line per
+  logged key, plus up to four other scalar training metrics (learning rate,
+  gradient norm, …); `?run=<mlflow-run-id>` charts a specific run,
+- recent MLflow experiment runs with params, loss and accuracy, each linking to
+  its own chart,
+- per-worker CPU, memory, pod count and GPU allocation from the same Prometheus
+  queries as the cluster dashboard, plus NVIDIA exporter utilisation, VRAM and
+  temperature when the exporter is present,
 - workers from Scribbles with slots, GPU, free VRAM/RAM and last heartbeat,
 - cluster CPU, memory and disk pressure from Prometheus,
 - recent jobs and their status.

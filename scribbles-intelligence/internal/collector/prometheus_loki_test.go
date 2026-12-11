@@ -24,6 +24,31 @@ func TestPrometheusScalar(t *testing.T) {
 	}
 }
 
+func TestPrometheusQueryReturnsLabels(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"status":"success","data":{"result":[
+			{"metric":{"worker":"mallard","type":"k3s node"},"value":[1765450000,"47.5"]},
+			{"metric":{"worker":"mpc-i7-g10","type":"docker"},"value":[1765450000,"12"]},
+			{"metric":{"worker":"broken"},"value":[1765450000,"NaN"]}
+		]}}`))
+	}))
+	defer srv.Close()
+	c := &PrometheusClient{BaseURL: srv.URL, HTTP: srv.Client()}
+	samples, err := c.Query(context.Background(), "sum by (worker) (up)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(samples) != 2 {
+		t.Fatalf("samples = %#v, want the two finite series", samples)
+	}
+	if samples[0].Labels["worker"] != "mallard" || samples[0].Value != 47.5 {
+		t.Errorf("first sample = %#v", samples[0])
+	}
+	if samples[1].Labels["type"] != "docker" {
+		t.Errorf("labels lost: %#v", samples[1])
+	}
+}
+
 func TestPrometheusEmptyAndDisabled(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"status":"success","data":{"result":[]}}`))
