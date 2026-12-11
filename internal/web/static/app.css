@@ -472,6 +472,7 @@ kbd {
 .login-card .btn.wide { margin-top: 0.4rem; }
 
 /* ---------- palette ---------- */
+.palette-overlay[hidden] { display: none; }
 .palette-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(4px); z-index: 100; display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh; }
 .palette-box { width: min(620px, 92vw); background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
 #palette-input { border: 0; border-bottom: 1px solid var(--border); background: var(--surface); padding: 0.95rem 1.1rem; font-size: 1rem; border-radius: 0; box-shadow: none; }
