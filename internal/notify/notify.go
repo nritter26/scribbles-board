@@ -168,10 +168,18 @@ func (n *Notifier) Send(ctx context.Context, kind, title, body, tags string) {
 			n.logger.Printf("ntfy: %v", err)
 		}
 	}
-	if s.TelegramEnabled && s.TelegramReady() && wants(s.TelegramEvents, kind) {
-		if err := n.sendTelegram(ctx, s, title, body); err != nil {
-			n.logger.Printf("telegram: %v", err)
-		}
+}
+
+// SendReport delivers a training summary to Telegram only. ntfy keeps the
+// short event alerts; the bot is the report channel, so it never mirrors an
+// ntfy notification.
+func (n *Notifier) SendReport(ctx context.Context, kind, report string) {
+	s := n.Settings(ctx)
+	if !s.TelegramEnabled || !s.TelegramReady() || !wants(s.TelegramEvents, kind) {
+		return
+	}
+	if err := n.sendTelegramText(ctx, s, report); err != nil {
+		n.logger.Printf("telegram report: %v", err)
 	}
 }
 
@@ -217,9 +225,22 @@ func (n *Notifier) sendNtfy(ctx context.Context, s Settings, title, body, tags s
 }
 
 func (n *Notifier) sendTelegram(ctx context.Context, s Settings, title, body string) error {
+	return n.sendTelegramText(ctx, s, title+"\n\n"+body)
+}
+
+// sendTelegramText sends one plain-text message. Telegram rejects messages
+// over 4096 characters, so long reports are truncated on a rune boundary.
+func (n *Notifier) sendTelegramText(ctx context.Context, s Settings, text string) error {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return fmt.Errorf("empty message")
+	}
+	if runes := []rune(text); len(runes) > 4000 {
+		text = string(runes[:3997]) + "…"
+	}
 	payload := map[string]any{
 		"chat_id":                  s.TelegramChatID,
-		"text":                     title + "\n\n" + body,
+		"text":                     text,
 		"disable_web_page_preview": true,
 	}
 	raw, err := json.Marshal(payload)

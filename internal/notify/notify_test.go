@@ -124,16 +124,36 @@ func TestSendRespectsEnabledChannelsAndKinds(t *testing.T) {
 		t.Fatal("worker.offline is not subscribed on either channel")
 	}
 
+	// Generic events go to ntfy only; the bot is reserved for reports.
 	n.Send(t.Context(), "job.succeeded", "Training finished", "#21 mnist_mlp on gtx-1650", "white_check_mark")
 	mu.Lock()
 	if ntfyCalls != 0 {
 		t.Errorf("ntfy got a succeeded event: %d", ntfyCalls)
 	}
-	if telegramCalls != 1 {
-		t.Errorf("telegram calls = %d, want 1", telegramCalls)
+	if telegramCalls != 0 {
+		t.Errorf("telegram mirrored a generic event: %d", telegramCalls)
 	}
-	if !strings.Contains(telegramText, "Training finished") || !strings.Contains(telegramText, "gtx-1650") {
-		t.Errorf("telegram text = %q", telegramText)
+	mu.Unlock()
+
+	n.SendReport(t.Context(), "job.succeeded", "Scribbles Cloud — Training Report\nFinal accuracy: 94.6%")
+	mu.Lock()
+	if telegramCalls != 1 {
+		t.Fatalf("telegram reports = %d, want 1", telegramCalls)
+	}
+	if !strings.Contains(telegramText, "Training Report") || !strings.Contains(telegramText, "94.6%") {
+		t.Errorf("telegram report = %q", telegramText)
+	}
+	if ntfyCalls != 0 {
+		t.Errorf("report leaked to ntfy: %d", ntfyCalls)
+	}
+	telegramCalls = 0
+	mu.Unlock()
+
+	// A kind the channel is not subscribed to sends nothing.
+	n.SendReport(t.Context(), "worker.offline", "should not be sent")
+	mu.Lock()
+	if telegramCalls != 0 {
+		t.Errorf("unsubscribed report sent: %d", telegramCalls)
 	}
 	mu.Unlock()
 
