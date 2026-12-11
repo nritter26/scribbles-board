@@ -1,346 +1,841 @@
-I want you to build a kanban style board just like plane but using golang the name is Moscovy
+the api from the Scribbles cloud need to be integrated to this I need it to be able to fire all API routes from this platform add an additional section called operations and list all the API from Scribbles and also add K8S controller section inside operations because the training can be triggerred with API pull worker or k8s worker 
 
-# Board: Spec
+so the sent jobs will be automatically sent here too
 
-A small, self-hosted, single-user project board. Tasks and markdown docs live side by side, images can be pasted into either, and projects can be linked to a GitHub repo.
+also make the training metrics, jobs, also check available worker node appear here like on the readme.md 
 
-Status: draft v0.1
+add a label editor too for user to delete or edit the created labels 
+
+add a minimal cluster dashboard check from cluster-dashboard.md
+
+enlarge the logo make it 70% bigger
+
+recheck and make sure app api works and executable from this platform
+
+also add a Loki and MLflow integration
+
+MLflow tracks the experiment:
+- Training loss
+- Validation accuracy
+- Epochs
+- Hyperparameters
+- Model artifacts
+
+connect MLflow URL on env make it BOARD_LINK_MLFLOW=http://192.168.1.121:5000 in .env
+
+connect loki URL on env make it BOARD_LINK_LOKI=http://192.168.1.121:3100 in .env
+
+below are the docs from Scribbles Cloud platform 
+
+# Scribbles Cloud
+
+**A self-hosted heterogeneous compute platform.**
+
+Scribbles Cloud is an experimental compute orchestration platform designed to bring together different machines, architectures, and execution environments under one control plane.
+
+It combines Kubernetes-based job execution with lightweight HTTP pull workers, allowing workloads to run across GPU servers, CPU machines, mini PCs, and edge devices such as Android phones.
+
+The goal is to build a private, AWS-inspired compute platform while learning and implementing the infrastructure behind distributed computing: scheduling, worker coordination, resource management, fault tolerance, and observability.
+
+> One platform. Different machines. Shared compute.
 
 ---
 
-## 1. Goals and non-goals
+## Overview
 
-### Goals
-- Kanban board for tasks, with markdown bodies and pasted images.
-- Markdown docs with nesting, wiki links and backlinks.
-- Fast keyboard-first UI (Ctrl+K palette, vim-style navigation).
-- Fuzzy search across tasks and docs.
-- Link a project to a GitHub repo chosen from your own repo list.
-- Ship as one Go binary in one container; easy to back up and easy to leave (full `.md` export).
+Scribbles Cloud separates workload orchestration from workload execution.
 
-### Non-goals (for now)
-- Multi-user accounts, permissions, real-time collaboration.
-- Two-way GitHub sync, webhooks, custom fields, sprints/cycles.
-- Notifications beyond optional ntfy reminders.
+The control plane manages jobs, workers, assignments, execution state, and metrics. Compute nodes execute workloads using whichever execution environment is appropriate for their hardware.
 
----
+There are currently two execution paths:
 
-## 2. Stack
+- **Kubernetes push execution** — The control plane dispatches jobs to Kubernetes, where containers execute on cluster nodes.
+- **HTTP pull execution** — Independent workers connect to the API, claim compatible jobs, execute them locally, and report their results.
 
-| Concern | Choice |
+Both paths use a shared PostgreSQL-backed job queue.
+
+Workers do not need Kubernetes, Docker, or even Linux to participate in the platform.
+
+Scribbles Cloud supports capability-aware scheduling and resource admission. Workers advertise supported workload types, execution accelerators, total and available system memory, GPU inventory and VRAM, platform, architecture, and per-worker concurrency limits.
+
+The scheduler uses this information to determine whether a worker is eligible to claim a job.
+
+The platform also exposes worker capacity information, making it possible to inspect current job slots, reported resources, and memory reservations.
+
+## Architecture
+
+```text
+                   ┌─────────────────────────┐
+                   │     Scribbles Cloud     │
+                   │                         │
+                   │       FastAPI API       │
+                   │                         │
+                   │  Job Management         │
+                   │  Worker Registry        │
+                   │  Capability Matching    │
+                   │  Authentication         │
+                   │  Capacity Inspection    │
+                   │  Metrics API            │
+                   └────────────┬────────────┘
+                                │
+                   ┌────────────▼────────────┐
+                   │       PostgreSQL        │
+                   │                         │
+                   │  Jobs                   │
+                   │  Workers                │
+                   │  Capabilities           │
+                   │  Scheduling State       │
+                   │  Metrics                │
+                   └────────────┬────────────┘
+                                │
+                ┌───────────────┴────────────────┐
+                │                                │
+       ┌────────▼────────┐              ┌────────▼────────┐
+       │  Kubernetes     │              │  Pull Workers   │
+       │  Dispatcher     │              │                 │
+       │  & Reconciler   │              │  HTTP Polling    │
+       └────────┬────────┘              │  Heartbeats      │
+                │                       │  Capability      │
+       ┌────────▼────────┐              │  Matching        │
+       │ Kubernetes Job  │              │  Round-Robin     │
+       │                 │              │  Scheduling      │
+       │ GPU / CPU       │              └────────┬────────┘
+       │ Containers      │                       │
+       └─────────────────┘              ┌────────▼────────┐
+                                        │ Local Execution │
+                                        │                 │
+                                        │ CPU / GPU       │
+                                        │ Edge Devices    │
+                                        └─────────────────┘
+```
+
+### Technology stack
+
+| Component | Technology |
 |---|---|
-| Language | Go |
-| HTTP | `net/http` (Go 1.22+ routing) or `chi` |
-| UI | `html/template` (or `templ`) + HTMX + Sortable.js, assets via `embed.FS` |
-| Database | SQLite, WAL mode, `modernc.org/sqlite` (pure Go, no CGO) |
-| Files | Silo MinIO (`pgsty/minio`, S3-compatible), accessed with `aws-sdk-go-v2` using path-style addressing |
-| Markdown | `goldmark` render, `bluemonday` sanitize |
-| Search | SQLite FTS5 (`trigram` tokenizer) for bodies, in-memory fuzzy matcher for titles and palette |
-| Backup | Litestream replicating the SQLite file to a Silo bucket |
+| API | Python, FastAPI |
+| Database | PostgreSQL |
+| Database migrations | Goose |
+| Container orchestration | Kubernetes / K3s |
+| Worker communication | HTTP / REST |
+| GPU workloads | NVIDIA, PyTorch |
+| CPU workloads | Python, NumPy |
+| Monitoring | Prometheus |
+| Dashboards | Grafana |
+| Notifications | Alertmanager, ntfy |
+| Experiment tracking | MLflow |
+| Object storage | Silo (S3-compatible) |
+| Future native worker | Go |
 
----
+## Execution Models
 
-## 3. Architecture
+### 1. Kubernetes Push Execution
 
-```
-Browser (HTMX)
-   |
-   v
-Go binary  ── SQLite file (WAL)  ── Litestream ──┐
-   |                                              v
-   ├── Silo S3: bucket `board-uploads` (images, files)
-   |             bucket `board-backups` (Litestream)
-   └── GitHub REST API (read-only, cached)
-```
+The Kubernetes controller claims eligible jobs from PostgreSQL and creates Kubernetes Jobs.
 
-- UI routes return full pages or HTML fragments (HTMX swaps).
-- A small JSON API under `/api/v1` exists for the CLI and quick capture.
-- Single writer connection for SQLite; a small pool of read connections.
+The reconciler monitors execution and updates the job state when workloads finish or fail.
 
-### Repo layout (vertical slices)
+This execution path is intended for containerized workloads, particularly GPU training.
 
-```
-cmd/board/main.go
-internal/
-  projects/    handlers, queries, templates
-  items/
-  docs/
-  attachments/
-  search/
-  github/
-  storage/     S3 client wrapper
-  auth/
-  web/         layout, shared templates, static assets
-migrations/    numbered .sql files, applied at startup
-```
+### 2. HTTP Pull Workers
 
----
+Pull workers independently connect to the Scribbles Cloud API.
 
-## 4. Data model (SQLite)
+A worker:
 
-```sql
-CREATE TABLE projects (
-  id INTEGER PRIMARY KEY,
-  key TEXT NOT NULL UNIQUE,            -- short code, e.g. BOARD
-  name TEXT NOT NULL,
-  description TEXT NOT NULL DEFAULT '',
-  github_repo_id INTEGER,              -- stable id, survives renames
-  github_full_name TEXT,               -- cached, e.g. owner/repo
-  github_html_url TEXT,                -- cached
-  next_item_number INTEGER NOT NULL DEFAULT 1,
-  archived INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
+1. Registers itself with the platform.
+2. Advertises its hardware and execution capabilities.
+3. Sends periodic heartbeats and resource reports.
+4. Requests a compatible available job.
+5. Executes the workload locally.
+6. Reports metrics to the API.
+7. Reports completion or failure.
 
-CREATE TABLE states (
-  id INTEGER PRIMARY KEY,
-  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-  name TEXT NOT NULL,
-  grp TEXT NOT NULL CHECK (grp IN ('todo','in_progress','done')),
-  position REAL NOT NULL
-);
+Workers do not require inbound network connectivity. They only need to reach the API.
 
-CREATE TABLE items (
-  id INTEGER PRIMARY KEY,
-  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-  number INTEGER NOT NULL,             -- human id: KEY-number
-  title TEXT NOT NULL,
-  body TEXT NOT NULL DEFAULT '',       -- markdown
-  state_id INTEGER NOT NULL REFERENCES states(id),
-  priority INTEGER NOT NULL DEFAULT 0, -- 0 none, 1 low .. 4 urgent
-  due_date TEXT,                       -- YYYY-MM-DD
-  position REAL NOT NULL,
-  parent_id INTEGER REFERENCES items(id),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  completed_at TEXT,
-  deleted_at TEXT,
-  UNIQUE (project_id, number)
-);
+This makes the protocol suitable for heterogeneous and edge devices.
 
-CREATE TABLE labels (
-  id INTEGER PRIMARY KEY,
-  name TEXT NOT NULL UNIQUE,
-  color TEXT NOT NULL DEFAULT '#888888'
-);
-CREATE TABLE item_labels (
-  item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
-  label_id INTEGER NOT NULL REFERENCES labels(id) ON DELETE CASCADE,
-  PRIMARY KEY (item_id, label_id)
-);
+### Capability-Aware Scheduling
 
-CREATE TABLE comments (
-  id INTEGER PRIMARY KEY,
-  item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
-  body TEXT NOT NULL,
-  created_at TEXT NOT NULL
-);
+Workers advertise their capabilities during registration.
 
-CREATE TABLE docs (
-  id INTEGER PRIMARY KEY,
-  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL, -- NULL = global doc
-  parent_id INTEGER REFERENCES docs(id),
-  title TEXT NOT NULL,
-  body TEXT NOT NULL DEFAULT '',       -- markdown
-  position REAL NOT NULL,
-  pinned INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  deleted_at TEXT
-);
+The scheduler uses this information to determine whether a worker can execute a particular job.
 
-CREATE TABLE doc_revisions (
-  id INTEGER PRIMARY KEY,
-  doc_id INTEGER NOT NULL REFERENCES docs(id) ON DELETE CASCADE,
-  title TEXT NOT NULL,
-  body TEXT NOT NULL,
-  created_at TEXT NOT NULL
-);
+The current worker capability and resource model includes:
 
-CREATE TABLE attachments (
-  id TEXT PRIMARY KEY,                 -- uuid
-  filename TEXT NOT NULL,
-  mime TEXT NOT NULL,
-  size INTEGER NOT NULL,
-  sha256 TEXT NOT NULL,
-  s3_key TEXT NOT NULL,
-  created_at TEXT NOT NULL
-);
-
--- backlinks, rebuilt from markdown on every save
-CREATE TABLE links (
-  source_type TEXT NOT NULL,           -- 'item' | 'doc'
-  source_id INTEGER NOT NULL,
-  target_type TEXT NOT NULL,
-  target_id INTEGER NOT NULL,
-  PRIMARY KEY (source_type, source_id, target_type, target_id)
-);
-
--- search
-CREATE VIRTUAL TABLE search USING fts5(
-  kind UNINDEXED, ref_id UNINDEXED, title, body,
-  tokenize = 'trigram'
-);
-```
-
-Notes:
-- Timestamps are ISO-8601 UTC strings.
-- `position` is a float; when gaps get too small, renumber the column in one transaction.
-- Keep `search` in sync with triggers or in the save handlers.
-- Soft delete via `deleted_at`; a Trash view lists and restores.
-
----
-
-## 5. Features
-
-### 5.1 Projects
-- Create, rename, archive. Each has a key (`BOARD`) used for item numbers (`BOARD-42`).
-- Default states on creation: Backlog (todo), Todo (todo), In Progress (in_progress), Done (done).
-- Optional GitHub repo link (see 5.7).
-
-### 5.2 Items (tasks)
-- Title, markdown body, state, priority, due date, labels, optional parent item.
-- Markdown checklists (`- [ ]`) show a progress count on the card.
-- Kanban board per project, plus a list view with filters (state, label, priority, due).
-- Drag and drop between and within columns; one request updates `state_id` and `position`.
-- Comments (markdown) on items.
-
-### 5.3 Docs
-- Markdown docs with nesting via `parent_id`.
-- Docs can belong to a project or be global (`project_id` is NULL).
-- Revision history: a row is added to `doc_revisions` on save (throttled, e.g. at most one per minute).
-- Pinned docs appear in the sidebar.
-
-### 5.4 Markdown and images
-- Editor: textarea with live preview first; CodeMirror 6 later if wanted.
-- Paste or drop an image: the browser uploads to `POST /attachments`, receives an id, and inserts `![](/files/{id})`.
-- Images are served through the app from `GET /files/{id}`, which streams from Silo (the bucket stays private).
-- Allowed types: png, jpeg, gif, webp, svg (sanitized or served as an attachment download), pdf. Max size configurable (default 20 MB).
-- Content-addressed by sha256 to avoid duplicates.
-
-### 5.5 Links and backlinks
-- `[[Doc title]]` links to a doc; `BOARD-42` autolinks to an item.
-- On save, parse the markdown and rebuild that source's rows in `links`.
-- Every doc and item shows a "Linked from" panel.
-
-### 5.6 Search and command palette
-- `Ctrl+K` opens the palette: fuzzy match on titles of projects, items and docs, plus actions (New task, New doc, Go to project).
-- Full search page uses FTS5 trigram over title and body, with snippets and highlighting.
-- Titles are held in memory and refreshed on writes; the data set is small.
-
-### 5.7 GitHub integration (read-only)
-- A fine-grained token with read access to repository metadata, set via env var.
-- `GET /user/repos` (paginated, `per_page=100`, `sort=pushed`), cached in memory and the DB for about 10 minutes, with a manual refresh button.
-- Link a project to a repo from a dropdown; store `github_repo_id`, `full_name`, `html_url`.
-- Later (optional): show open issues and PRs for the linked repo, read-only and cached.
-
-### 5.8 Keyboard shortcuts
-- `j` / `k` move between cards or list rows, `Enter` opens, `e` edits, `x` completes.
-- `g p` projects, `g d` docs, `g i` inbox, `/` focuses search, `?` shows help.
-- Shortcuts are disabled while typing in inputs.
-
-### 5.9 Quick capture
-- Inbox: items without a project, shown as a special project.
-- `POST /api/v1/capture` with a bearer token creates an inbox item from `{title, body?}`.
-- Small Go CLI: `board add "fix nginx config"`.
-
-### 5.10 Export and backup
-- Export: a zip of `.md` files (one per doc and item) with YAML front matter, plus an `attachments/` folder.
-- Backup: Litestream streams the SQLite file to the `board-backups` bucket; `board-uploads` is already durable in Silo (replicate the `minio-data` volume if you want a second copy).
-
----
-
-## 6. HTTP surface
-
-### UI routes (HTML and HTMX fragments)
-| Route | Purpose |
+| Capability | Description |
 |---|---|
-| `GET /` | Dashboard: today, due soon, pinned docs |
-| `GET /projects/{key}` | Board view |
-| `GET /projects/{key}/list` | List view with filters |
-| `POST /items`, `PATCH /items/{id}`, `DELETE /items/{id}` | Item CRUD |
-| `POST /items/{id}/move` | `{state_id, position}` |
-| `GET /docs`, `GET /docs/{id}`, `POST/PATCH/DELETE /docs/{id}` | Docs |
-| `POST /attachments`, `GET /files/{id}` | Upload and serve |
-| `GET /search?q=` | Full search |
-| `GET /palette?q=` | Palette results fragment |
-| `GET /trash`, `POST /trash/{kind}/{id}/restore` | Trash |
+| `job_types` | Workload types supported by the worker |
+| `accelerators` | Supported execution accelerators, such as CPU or CUDA |
+| `memory_mb` | Total system memory reported by the worker |
+| `platform` | Operating system |
+| `architecture` | CPU architecture |
+| `available_memory_mb` | Currently available system memory, refreshed through worker resource reports |
+| `max_concurrent_jobs` | Maximum number of jobs the worker may execute simultaneously |
+| GPU inventory | GPU model and VRAM information |
+| GPU available VRAM | Currently available VRAM reported by the worker |
 
-### JSON API (`/api/v1`, bearer token)
-- `GET/POST /projects`, `GET/PATCH /projects/{id}`
-- `PUT/DELETE /projects/{id}/repo`
-- `GET /projects/{id}/items`, `POST /projects/{id}/items`
-- `GET/PATCH/DELETE /items/{id}`, `POST /items/{id}/move`
-- `GET/POST /docs`, `GET/PATCH/DELETE /docs/{id}`
-- `GET /github/repos`
-- `POST /capture`
-- `GET /export` (zip)
+Jobs can specify execution requirements, including:
 
----
+- Required accelerator.
+- Supported platforms.
+- Supported architectures.
+- Minimum system memory (`min_memory_mb`).
+- GPU VRAM requirements (`min_vram_mb`).
 
-## 7. Auth and security
+A worker can only claim a job when its advertised capabilities and current resource availability satisfy the job requirements.
 
-- Single user. Web login: password (bcrypt/argon2 hash from env), session cookie (`HttpOnly`, `Secure`, `SameSite=Lax`).
-- CSRF: `SameSite=Lax` plus a per-session token sent as an `X-CSRF-Token` header by HTMX on non-GET requests.
-- API: static bearer token from env, compared in constant time.
-- Always sanitize rendered markdown with `bluemonday`.
-- Uploads: sniff the real content type, enforce size and type allowlist, serve with `X-Content-Type-Options: nosniff`.
-- The GitHub token lives only in the backend environment.
-- Run behind a reverse proxy with TLS; do not expose the app directly.
+For example, a CPU-only worker cannot claim a CUDA-required job, even if it has an NVIDIA GPU physically installed.
 
----
+Hardware inventory and executable capabilities are deliberately separate. A GPU is not considered available for workload execution until the worker advertises a compatible execution backend.
 
-## 8. Configuration (environment)
+The scheduler supports:
 
-| Variable | Description |
+- Capability matching by workload type.
+- CPU and CUDA accelerator matching.
+- Platform and architecture restrictions.
+- Configurable per-worker concurrency.
+- RAM-aware admission.
+- GPU VRAM-aware admission.
+- Per-worker round-robin workload scheduling.
+
+#### Round-Robin Workload Scheduling
+
+Workers supporting multiple workload types use a per-worker scheduling cursor to rotate between supported workload types.
+
+The scheduling behavior is:
+
+1. A worker's first claim preserves global FIFO ordering.
+2. After a successful claim, the worker records the claimed workload type.
+3. Subsequent claims prioritize the next supported workload type in the worker's capability list.
+4. Workload types without eligible queued jobs are skipped.
+5. Scheduling wraps around to the beginning of the supported workload list.
+6. FIFO ordering is preserved within each workload type.
+
+The scheduling cursor advances only after a successful claim.
+
+This helps prevent workers supporting multiple workloads from repeatedly favoring one workload type while other supported workloads remain queued.
+
+#### Resource-Aware Admission
+
+RAM admission checks total system memory and recently reported available memory.
+
+The scheduler also accounts for memory reservations from jobs assigned since the latest resource report. This prevents concurrent claims from repeatedly consuming the same reported free-memory capacity.
+
+GPU VRAM admission similarly accounts for existing job reservations.
+
+These checks are admission estimates based on reported resources and declared job requirements, not hard runtime memory limits.
+
+Concurrent claims from the same worker are serialized through database locking. This protects per-worker concurrency limits, scheduling state, and resource reservations when multiple claim requests arrive simultaneously.
+
+#### Worker Capacity Inspection
+
+Scribbles Cloud provides a capacity endpoint for inspecting a worker's current scheduling capacity.
+
+The endpoint reports:
+
+- Worker identity and execution environment.
+- Online/offline status.
+- Last heartbeat and resource-report timestamps.
+- Running job count.
+- Maximum concurrent jobs.
+- Available job slots.
+- Total and reported available system memory.
+- Reserved and schedulable system memory.
+- Reported available VRAM.
+- Reserved and schedulable VRAM.
+- Supported workload types and accelerators.
+
+For example:
+
+```http
+GET /workers/laptop-test/capacity
+```
+
+The capacity information distinguishes between resources reported by the worker and resources reserved by jobs assigned since its latest resource report.
+
+This provides visibility into the scheduler's admission calculations without requiring access to the worker itself.
+
+## Job Lifecycle
+
+Scribbles Cloud uses a shared job lifecycle:
+
+```text
+QUEUED
+   │
+   ├── Kubernetes Dispatcher
+   │
+   └── Compatible Pull Worker
+          │
+          ▼
+        RUNNING
+          │
+        ┌─┴───────────┐
+        │             │
+        ▼             ▼
+    SUCCEEDED       FAILED
+                      │
+                      ▼
+                   Retry Check
+                    /       \
+                   /         \
+              QUEUED        FAILED
+```
+
+Available states:
+
+- `QUEUED`
+- `SUBMITTING`
+- `RUNNING`
+- `SUCCEEDED`
+- `FAILED`
+- `CANCELLED`
+
+Kubernetes jobs use `SUBMITTING` while the controller creates their execution resources. Pull workers transition directly from `QUEUED` to `RUNNING`.
+
+### Reliability
+
+The platform includes several mechanisms to handle failures:
+
+- Atomic job claiming using PostgreSQL `FOR UPDATE SKIP LOCKED`.
+- Concurrent job execution with configurable per-worker limits.
+- Execution-target filtering.
+- Capability-aware worker scheduling.
+- Per-worker round-robin workload scheduling.
+- FIFO ordering within workload types.
+- RAM-aware worker admission and memory reservations.
+- GPU VRAM-aware admission and reservations.
+- Per-worker claim serialization to protect concurrency and resource limits.
+- Prevention of duplicate job claims under concurrent requests.
+- Idempotent Kubernetes job submission and recovery.
+- Worker heartbeat monitoring.
+- Automatic recovery of jobs assigned to disconnected workers.
+- Exponential retry backoff.
+- Maximum attempt limits.
+- Worker ownership validation.
+- Job cancellation.
+- Subprocess termination when a worker receives a cancellation request.
+
+The retry delay follows:
+
+```text
+delay = min(30 * 2^(attempt - 1), 600)
+```
+
+Both infrastructure failures and worker-reported workload failures follow the retry policy. Cancellation is terminal and does not trigger a retry.
+
+Jobs that have no currently compatible worker remain queued until an eligible worker becomes available or the job is otherwise handled.
+
+## Worker Protocol
+
+Workers communicate with the API through authenticated HTTP endpoints.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/workers/register` | Register a worker and advertise capabilities |
+| POST | `/workers/{worker_id}/heartbeat` | Send heartbeat |
+| POST | `/workers/{worker_id}/claim` | Claim a compatible available job |
+| GET | `/workers/{worker_id}/jobs/{job_id}/status` | Check job status |
+| POST | `/workers/{worker_id}/jobs/{job_id}/metrics` | Submit metrics |
+| POST | `/workers/{worker_id}/jobs/{job_id}/complete` | Report success |
+| POST | `/workers/{worker_id}/jobs/{job_id}/fail` | Report failure |
+| GET | `/workers` | List registered workers |
+| GET | `/workers/{worker_id}` | Inspect a worker |
+| GET | `/workers/{worker_id}/jobs` | List a worker's jobs |
+| GET | `/workers/{worker_id}/capacity` | Inspect worker capacity and resource reservations |
+
+Worker authentication currently uses a shared bearer token configured through `WORKER_TOKEN`.
+
+Registration stores worker information, including:
+
+- Worker ID.
+- Platform and architecture.
+- Runtime and agent version.
+- Supported job types.
+- Execution accelerators.
+- Total system memory and currently available system memory.
+- Per-worker maximum concurrent jobs.
+- Hardware inventory.
+- Additional metadata.
+
+The worker registry tracks online and offline status using worker heartbeats.
+
+Individual worker credentials and credential revocation are planned.
+
+## Workloads
+
+Scribbles Cloud is being developed with machine learning workloads as its first major use case.
+
+### Currently implemented
+
+| Workload | Description | Status |
+|---|---|---|
+| `fake` | Synthetic workload for testing the worker protocol and metrics | Implemented |
+| `gpu_demo` | PyTorch GPU demonstration workload | Implemented |
+| `mnist_mlp` | MNIST multilayer perceptron training through pull workers, using NumPy on CPU or PyTorch on CUDA | Implemented; CPU, CUDA, and Android validated end-to-end |
+
+The `fake` workload is available through the pull-worker execution path. The `gpu_demo` workload currently uses Kubernetes execution.
+
+### MNIST MLP Training
+
+A real MNIST MLP training workload is implemented in the Python pull worker with two execution backends:
+
+- **NumPy** for CPU workers, including lightweight environments such as Android / Termux.
+- **PyTorch** for compatible NVIDIA CUDA workers.
+
+The worker selects the backend using the job's `requirements.accelerator` value. CUDA jobs require an available PyTorch CUDA runtime; they do not silently fall back to CPU execution.
+
+PyTorch is installed separately in GPU-worker environments rather than included in the common worker dependencies. This keeps the default worker lightweight for CPU-only and Android / Termux deployments.
+
+The shared workload supports:
+
+- MNIST dataset loading.
+- Configurable MLP hidden-layer size.
+- Configurable epochs, batch size, and learning rate.
+- Forward propagation and backpropagation.
+- Training and test loss.
+- Training and test accuracy.
+- Epoch-level metric reporting through the existing metrics API.
+
+The same MNIST MLP workload has now completed end-to-end validation across four execution environments:
+
+- Linux CPU using NumPy on `mallard-i7-mpc`.
+- NVIDIA GTX 1060 3GB using PyTorch CUDA on `mallardhub`.
+- NVIDIA GTX 1650 SUPER 4GB using PyTorch CUDA on `mallard-server2`.
+- Huawei Mate 20 Pro using NumPy through Termux on `mallard-android-01`.
+
+All four environments successfully reported epoch-level training and test metrics through the shared API, with metrics persisted in PostgreSQL.
+
+#### Production validation — Job 2
+
+| Setting | Value |
 |---|---|
-| `BOARD_ADDR` | Listen address, e.g. `:8080` |
-| `BOARD_DB_PATH` | SQLite file path |
-| `BOARD_PASSWORD_HASH` | Login password hash |
-| `BOARD_API_TOKEN` | Bearer token for `/api/v1` |
-| `S3_ENDPOINT` | Silo S3 endpoint, e.g. `http://minio:9000` |
-| `S3_REGION` | S3 region, e.g. `us-east-1` |
-| `S3_BUCKET` | Uploads bucket, e.g. `board-uploads` |
-| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | S3 key pair (compose maps the Silo root credentials) |
-| `MINIO_IMAGE` | Silo server image, e.g. `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` |
-| `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` | Silo root credentials |
-| `GITHUB_TOKEN` | Fine-grained, read-only |
-| `MAX_UPLOAD_MB` | Default 20 |
-| `NTFY_URL` / `NTFY_TOPIC` | Optional reminders |
+| Execution path | HTTP pull worker |
+| Worker | `mallard-i7-mpc` |
+| Backend | Python / NumPy |
+| Accelerator | CPU |
+| Epochs | 2 |
+| Batch size | 64 |
+| Hidden size | 128 |
+| Learning rate | 0.001 |
+| Final status | `SUCCEEDED` |
+| Attempts | 1 |
 
-### Silo MinIO setup notes
-- The stack runs `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` (Silo), the community-maintained MinIO fork.
-- A one-shot `minio-init` container creates both buckets with `mcli mb --ignore-existing`; the credentials are the `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` pair.
-- Use path-style requests (`UsePathStyle = true`) with `http://minio:9000` and region `us-east-1`.
-- Silo's S3 API listens on 9000 and the console on 9001; keep both on the internal network.
+Training results:
+
+| Metric | Epoch 1 | Epoch 2 |
+|---|---:|---:|
+| Training loss | 1.5815 | 1.1098 |
+| Training accuracy | 66.39% | 78.12% |
+| Test loss | 1.5643 | 1.0860 |
+| Test accuracy | 67.69% | 78.90% |
+
+All eight epoch-level metrics were successfully persisted in PostgreSQL.
+
+This validates the end-to-end CPU pull-worker training workflow, including job submission, scheduling, dataset loading, model execution, metric reporting, and persistence.
+
+These results are an initial functional validation, not a hardware performance benchmark.
+
+#### CUDA validation — Job 7
+
+| Setting | Value |
+|---|---|
+| Execution path | HTTP pull worker |
+| Worker | `mallardhub-gpu` |
+| Hardware | NVIDIA GeForce GTX 1060 3GB |
+| Backend | Python / PyTorch |
+| Accelerator | CUDA |
+| Minimum requested VRAM | 512 MB |
+| Epochs | 2 |
+| Batch size | 64 |
+| Hidden size | 128 |
+| Learning rate | 0.001 |
+| Final status | `SUCCEEDED` |
+| Attempts | 1 |
+
+Training results:
+
+| Metric | Epoch 1 | Epoch 2 |
+|---|---:|---:|
+| Training loss | 1.6635 | 1.1967 |
+| Training accuracy | 63.39% | 75.38% |
+| Test loss | 1.6466 | 1.1706 |
+| Test accuracy | 65.16% | 76.88% |
+
+All eight epoch-level metrics were successfully persisted through the existing worker metrics API in PostgreSQL.
+
+This validates CUDA capability advertisement, accelerator-aware scheduling, VRAM requirement matching, PyTorch execution on the GPU, and end-to-end metric persistence through the HTTP pull-worker path.
+
+#### CUDA validation — GTX 1650 SUPER
+
+| Setting | Value |
+|---|---|
+| Execution path | HTTP pull worker |
+| Worker | `mallard-server2` |
+| Hardware | NVIDIA GeForce GTX 1650 SUPER 4GB |
+| Backend | Python / PyTorch |
+| Accelerator | CUDA |
+| Epochs | 2 |
+| Final status | `SUCCEEDED` |
+
+Training results:
+
+| Metric | Epoch 1 | Epoch 2 |
+|---|---:|---:|
+| Training loss | 1.4981 | 1.0587 |
+| Training accuracy | 69.69% | 78.59% |
+| Test loss | 1.4794 | 1.0312 |
+| Test accuracy | 71.58% | 80.63% |
+
+All eight epoch-level metrics were successfully reported through the existing worker metrics API and persisted in PostgreSQL.
+
+This validates the second NVIDIA GPU worker through the HTTP pull-worker execution path, including CUDA capability advertisement, accelerator-aware scheduling, GPU resource matching, PyTorch execution on the GTX 1650 SUPER, and end-to-end metric persistence.
+
+With this run, both NVIDIA GPU workers have successfully completed the same MNIST MLP workload through independent pull-worker environments.
+
+These results are functional validations, not a controlled hardware performance benchmark.
+
+#### Android validation — Job 5
+
+| Setting | Value |
+|---|---|
+| Execution path | HTTP pull worker |
+| Worker | `mallard-android-01` |
+| Device | Huawei Mate 20 Pro (LYA-L29) |
+| Operating system | Android 10 |
+| Architecture | ARM64 (`aarch64`) |
+| Runtime | Python 3.14.10 / NumPy 2.5.5 |
+| Backend | NumPy |
+| Accelerator | CPU |
+| Epochs | 2 |
+| Batch size | 64 |
+| Hidden size | 128 |
+| Learning rate | 0.001 |
+| Minimum requested system memory | 512 MB |
+| Execution duration | Approximately 62.17 seconds |
+| Final status | `SUCCEEDED` |
+| Attempts | 1 |
+
+Training results:
+
+| Metric | Epoch 1 | Epoch 2 |
+|---|---:|---:|
+| Training loss | 1.5462 | 1.1294 |
+| Training accuracy | 66.37% | 76.15% |
+| Test loss | 1.5237 | 1.1027 |
+| Test accuracy | 67.71% | 77.00% |
+
+All eight epoch-level metrics were successfully reported through the worker metrics API and persisted in PostgreSQL.
+
+This validates the integrated Android pull-worker workflow: worker registration, capability-aware job assignment, local NumPy training through Termux, metric reporting, and job completion. The run demonstrates that an unrooted Android device can participate as a CPU edge worker without Kubernetes or Docker.
+
+These results are functional validation, not a controlled performance benchmark. Android resource usage and comparative performance still need to be measured systematically.
+
+### Cross-Hardware MLP Training
+
+![Fleet Worker](./docs/fleet.png)
+
+The same MNIST MLP workload has now completed end-to-end validation across four execution environments:
+
+| Worker type | Training backend | Validation status |
+|---|---|---|
+| `mallardhub-gpu` — GTX 1060 3GB | PyTorch CUDA | Validated end-to-end |
+| `mallard-server2` — GTX 1650 SUPER 4GB | PyTorch CUDA | Validated end-to-end |
+| Linux CPU worker (`mallard-i7-mpc`) | NumPy | Validated end-to-end |
+| Android / Termux worker (`mallard-android-01`) | NumPy | Validated end-to-end |
+
+The next stages include:
+
+- Compare execution time, training metrics, and resource usage across devices.
+- Model artifact uploads.
+- Checkpoint support.
+- Broader scheduling validation across compatible heterogeneous workers.
+
+The NumPy CPU and PyTorch CUDA pull-worker implementations are working and have been validated end-to-end. Android production worker integration is also validated. Comparative cross-device evaluation and artifact management remain open milestones.
+
+## Current Infrastructure
+
+Scribbles Cloud is developed and tested on a self-hosted homelab environment.
+
+The current compute environment includes:
+
+| Node | Hardware | Intended role |
+|---|---|---|
+| `mallardhub` | Intel i7 + GTX 1060 3GB | Control plane, infrastructure, GPU training |
+| `mallard-server2` | Intel i3 Gen 10 + GTX 1650 SUPER 4GB | Kubernetes GPU training / GPU pull worker |
+| `mallard-server3` | Intel i7 + GTX 750 Ti 2GB | Experimental pull worker |
+| `mallard-i7-mpc` | Intel i7-1060NG7 | CPU pull worker |
+| `mallard-android-01` | Huawei Mate 20 Pro | Android edge worker |
+
+The Android device runs Python through Termux without root access or container support.
+
+The integrated NumPy MNIST workload has been validated through the production HTTP pull-worker path on `mallard-android-01`. The device is a Huawei Mate 20 Pro (LYA-L29) running Android 10 on ARM64 (`aarch64`), with Python 3.14.10 and NumPy 2.5.5. It executes the workload using CPU-only NumPy; no NVIDIA GPU is present.
+
+GPU resources must not be allocated to Kubernetes and independent pull-worker execution simultaneously. GPU scheduling across execution paths requires explicit resource ownership.
+
+## Observability
+
+Monitoring is an important part of the platform.
+
+The current infrastructure uses:
+
+- **Prometheus** for metrics collection.
+- **Grafana** for dashboards.
+- **Alertmanager** for alert routing.
+- **MLflow** for experiment tracking.
+- **ntfy** for notifications.
+
+Monitoring includes:
+
+- Host CPU and memory usage.
+- GPU utilization.
+- Kubernetes node and pod health.
+- Job execution metrics.
+- Worker availability.
+- Android device health and battery information.
+
+Centralized workload logs, live job views, and artifact management are planned.
+
+## Project Structure
+
+The main application is organized around the API, job management, worker communication, and Kubernetes execution.
+
+```text
+scribs/
+├── app/
+│   ├── main.py
+│   ├── database.py
+│   │
+│   ├── jobs/
+│   │   ├── router.py
+│   │   ├── repository.py
+│   │   ├── schemas.py
+│   │   └── service.py
+│   │
+│   ├── workers/
+│   │   ├── router.py
+│   │   ├── repository.py
+│   │   ├── schemas.py
+│   │   └── reaper.py
+│   │
+│   ├── kubernetes/
+│   │   ├── dispatcher.py
+│   │   ├── reconciler.py
+│   │   ├── controller.py
+│   │   └── ...
+│   │
+│   └── migrations/
+│
+├── worker/
+│   ├── main.py
+│   ├── __init__.py
+│   ├── runner.py
+│   └── trainers/
+│       ├── mnist_mlp.py
+│       ├── mnist_pytorch.py
+│       └── mnist_data.py
+│
+├── tests/
+├── migrate.sh
+└── README.md
+```
+
+## Running Locally
+
+Scribbles Cloud is currently an early-development project. The following instructions describe the local API and pull-worker development setup.
+
+### Requirements
+
+- Python 3.14+
+- `uv`
+- PostgreSQL
+- Kubernetes access for Kubernetes execution
+- NVIDIA drivers and compatible GPU runtime for GPU workloads
+
+### Environment Variables
+
+Configure the application environment:
+
+```env
+DATABASE_URL=postgresql://user:password@localhost:5432/mallard
+WORKER_TOKEN=your-worker-token
+ENABLE_K8S_CONTROLLER=0
+```
+
+`ENABLE_K8S_CONTROLLER=0` disables the Kubernetes controller, allowing the API and pull workers to be tested independently.
+
+### Database Migrations
+
+Run the migrations:
+
+```bash
+./migrate.sh
+```
+
+### Start the API
+
+```bash
+WORKER_TOKEN=your-worker-token \
+uv run uvicorn app.main:app --port 8000
+```
+
+### Start a Pull Worker
+
+In another terminal:
+
+```bash
+API_URL=http://localhost:8000 \
+WORKER_TOKEN=your-worker-token \
+WORKER_ID=laptop-test \
+uv run python -m worker.main
+```
+
+### Inspect Registered Workers
+
+```bash
+curl http://localhost:8000/workers \
+  -H "Authorization: Bearer your-worker-token"
+```
+
+### Inspect Worker Capacity
+
+```bash
+curl http://localhost:8000/workers/laptop-test/capacity \
+  -H "Authorization: Bearer your-worker-token"
+```
+
+### Submit a Test Job
+
+Submit a synthetic workload:
+
+```bash
+curl -X POST http://localhost:8000/jobs \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "config": {
+      "type": "fake",
+      "steps": 100,
+      "delay_s": 0.1
+    }
+  }'
+```
+
+To submit an MNIST MLP training job:
+
+```bash
+curl -X POST http://localhost:8000/jobs \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "config": {
+      "type": "mnist_mlp",
+      "epochs": 2,
+      "batch_size": 64,
+      "learning_rate": 0.001,
+      "hidden_size": 128
+    }
+  }'
+```
+
+The pull worker must advertise support for the requested workload and satisfy the job's execution requirements.
+
+## Development Roadmap
+
+Scribbles Cloud is actively evolving. The roadmap separates implemented infrastructure from planned platform capabilities.
+
+| Phase | Area | Status |
+|---|---|---|
+| 1 | Job lifecycle, concurrency, retries and cancellation | Complete |
+| 2 | Worker registry and communication | Complete |
+| 3 | Python pull worker and worker protocol | Complete |
+| 4 | Capability-aware scheduling, per-worker concurrency, RAM and VRAM admission, round-robin scheduling | Implemented |
+| 5 | Android pull-worker integration | Implemented; validated end-to-end |
+| 6 | Logs, artifacts and live job views | Planned |
+| 7 | Worker observability and capacity inspection | Implemented / ongoing |
+| 8 | NumPy MNIST MLP CPU training through pull workers | Implemented; production-tested |
+| 9 | PyTorch CUDA pull-worker training | Implemented; validated on both NVIDIA GPU workers |
+| 10 | Cross-hardware scheduling and training validation | In progress |
+
+### Upcoming Milestones
+
+- Compare training performance and resource usage across CPU, GPU, and Android devices.
+- Expand capability-aware scheduling for heterogeneous training workloads.
+- Implement model artifact and checkpoint uploads.
+- Improve worker resource and hardware capability detection.
+- Add CPU-load-aware resource admission.
+- Introduce more advanced scheduling policies and queue fairness.
+- Add per-worker authentication credentials.
+- Improve centralized logs and live execution views.
+- Develop a native Go worker agent.
+- Support additional architectures and execution environments.
+- Add additional Android devices as experimental edge workers.
+
+## Design Principles
+
+Scribbles Cloud is guided by a few core principles:
+
+**1. The control plane is independent of execution.**  
+Kubernetes is one execution backend, not the platform itself.
+
+**2. Workers should be heterogeneous.**  
+Different operating systems, architectures, and execution environments should be able to participate.
+
+**3. Hardware should be useful, not discarded.**  
+The platform should make it possible to combine GPUs, CPUs, mini PCs, and edge devices.
+
+**4. Reliability matters.**  
+Worker failures, network interruptions, and interrupted jobs should be handled by the platform.
+
+**5. Build the infrastructure, not just the interface.**  
+Scheduling, coordination, metrics, and resource management are important parts of the learning and engineering goals.
+
+## Project Status
+
+Scribbles Cloud is a working prototype under active development.
+
+The platform currently includes:
+
+- PostgreSQL-backed job management and lifecycle transitions.
+- Kubernetes push execution and reconciliation.
+- HTTP pull-worker registration and execution.
+- Worker heartbeats and availability tracking.
+- Capability-aware worker scheduling.
+- Per-worker round-robin workload scheduling with FIFO ordering within workload types.
+- Configurable per-worker concurrency limits.
+- RAM-aware worker admission using available-memory reports and job memory reservations.
+- GPU VRAM-aware admission and reservations.
+- Worker capacity inspection through the API.
+- Concurrent claim coordination and duplicate-claim prevention.
+- Job retries and recovery.
+- Worker ownership validation and cancellation.
+- Idempotent metric ingestion and metrics APIs.
+- NumPy-based MNIST MLP training through the pull-worker execution path.
+- PyTorch-based MNIST MLP training through CUDA-enabled pull workers.
+- End-to-end CPU, CUDA, and Android MNIST training validation, including persisted epoch-level training and test metrics.
+- Successful CUDA validation on both the NVIDIA GTX 1060 and GTX 1650 SUPER.
+- Android / Termux pull-worker integration on an unrooted ARM64 device.
+- Accelerator-aware scheduling that distinguishes physical GPU inventory from an executable CUDA backend.
+- Prometheus and Grafana-based infrastructure monitoring.
+
+The scheduler can match jobs against worker workload types, accelerators, platform, architecture, and memory requirements. Pull workers support configurable concurrency limits, while resource-aware admission considers reported available memory and VRAM, including reservations for jobs claimed since the latest resource report.
+
+Concurrent scheduling tests verify that jobs are not claimed more than once, heterogeneous workers only claim compatible workloads, and concurrent requests respect per-worker concurrency and resource reservation limits.
+
+The platform has successfully validated the same MNIST MLP workload across four heterogeneous execution environments: two NVIDIA CUDA GPU workers (GTX 1060 and GTX 1650 SUPER), a Linux CPU worker using NumPy, and an Android / Termux edge worker using NumPy.
+
+All four environments have completed end-to-end training runs through the shared HTTP pull-worker protocol, with epoch-level training and test metrics persisted in PostgreSQL.
+
+The next major milestone is comparative cross-hardware evaluation, followed by model artifact storage and checkpoint support. These capabilities will extend Scribbles Cloud beyond workload execution and metric reporting toward a more complete distributed machine learning platform.
+
+This is a long-term engineering project focused on understanding and building the foundations of a private heterogeneous compute platform.
 
 ---
 
-## 9. Deployment
+**Scribbles Cloud**  
+*One platform. Different machines. Shared compute.*
 
-- One Docker image (multi-stage build, static Go binary, templates and assets embedded).
-- Compose stack: `board`, `minio`, the one-shot `minio-init`, and `litestream` (or Litestream run as a sidecar/in-process via `litestream replicate -exec`).
-- Volumes: SQLite data directory and the Silo `minio-data` volume.
-- Health: `GET /healthz`. Optional `GET /metrics` (Prometheus).
-- Deploy as a Portainer stack.
+## License
 
----
+Copyright 2026 Mallard
 
-## 10. Milestones
-
-1. **Core board:** projects, states, items, kanban with drag and drop, SQLite migrations, login.
-2. **Markdown and images:** editor with preview, paste-to-upload to Silo, `/files/{id}`.
-3. **Docs:** nesting, pinned docs, revisions, wiki links and backlinks.
-4. **Search:** Ctrl+K palette with fuzzy titles, FTS5 body search.
-5. **GitHub:** repo list, link a project to a repo.
-6. **Safety:** Litestream backup, `.md` export, trash and restore.
-7. **Polish:** keyboard shortcuts, quick capture CLI, labels, due dates and Today view, dark mode, PWA manifest, optional ntfy reminders.
-
----
-
-also add dark theme and use this as BG #0D0B1A and prioritize White Black and red blend it all in together make at least 7 theme to choose from or customizable one where user can edit the app's color setup
-
-be sure that what is .env goes into env and for github fine grain token just leave the slot on the .env blank for that I will fill it later 
-
-Complete all the tasks here make a full audit and be sure to commit and make the docker file and docker compose too this will be deployed on portainer
+Licensed under the Apache License, Version 2.0.  
+See [LICENSE](LICENSE) for details.
