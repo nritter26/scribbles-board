@@ -292,6 +292,8 @@ All routes require `Authorization: Bearer <BOARD_API_TOKEN>`.
 | `GET/POST` | `/api/v1/docs` |
 | `GET/PATCH/DELETE` | `/api/v1/docs/{id}` |
 | `GET` | `/api/v1/github/repos` |
+| `GET` | `/api/v1/github/repos/{owner}/{repo}` |
+| `GET` | `/api/v1/projects/{id}/github` |
 | `POST` | `/api/v1/capture` |
 | `GET` | `/api/v1/export` |
 
@@ -309,6 +311,17 @@ curl -X POST http://127.0.0.1:8080/api/v1/projects/1/items \
 curl -X POST http://127.0.0.1:8080/api/v1/capture \
   -H "Authorization: Bearer $BOARD_API_TOKEN" -H 'Content-Type: application/json' \
   -d '{"title":"From the CLI or a shortcut"}'
+```
+
+The GitHub activity endpoints return the same snapshot as the UI and accept
+`?refresh=1` to bypass the 10 minute cache:
+
+```bash
+curl -H "Authorization: Bearer $BOARD_API_TOKEN" \
+  "http://127.0.0.1:8080/api/v1/projects/1/github?refresh=1"
+
+curl -H "Authorization: Bearer $BOARD_API_TOKEN" \
+  "http://127.0.0.1:8080/api/v1/github/repos/acme/rocket"
 ```
 
 Errors are JSON: `{"error":"..."}`.
