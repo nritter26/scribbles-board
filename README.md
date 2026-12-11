@@ -613,7 +613,7 @@ internal/
   fuzzy/              subsequence matcher
   github/             repo list + activity client, memory/SQLite caches
   markdown/           goldmark + bluemonday, wiki/item links, checklist counts
-  storage/            Garage S3 + local-filesystem fallback
+  storage/            Silo S3 + local-filesystem fallback
   scribbles/          Scribbles API client, HMAC verification, event mapping,
                       catch-up loop and job-card processor
   store/              all SQLite queries (items, docs, jobs, runs, workers)
@@ -624,13 +624,11 @@ internal/
 migrations/           numbered .sql files, applied at startup (002_ai.sql adds
                       job links, groups, snapshots, models, workers, sync state;
                       003_ai_groups.sql adds group cards and job configs)
-garage.toml           Garage single-node config
+litestream.yml        SQLite → Silo replication
+docker-compose.yml    board + minio + minio-init + litestream
+Dockerfile            multi-stage static build
                       (compose also joins the external `monitoring` network for
                       Prometheus scraping; remove it when that stack is absent)
-litestream.yml        SQLite → Garage replication
-docker/garage-init.sh Garage backup-bucket bootstrap script
-docker-compose.yml    board + garage + garage-init + litestream
-Dockerfile            multi-stage static build + garage-init target
 ```
 
 ## Limitations / non-goals
