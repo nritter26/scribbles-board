@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestNormalizeHash(t *testing.T) {
 	cases := map[string]string{
@@ -115,5 +118,19 @@ func TestS3CredentialsFallBackToMinioRoot(t *testing.T) {
 	c = Load()
 	if c.S3AccessKey != "s3-key" || c.S3SecretKey != "s3-secret" {
 		t.Fatalf("credentials = %q/%q, want S3_* to win", c.S3AccessKey, c.S3SecretKey)
+	}
+}
+
+func TestNtfyHostedDefault(t *testing.T) {
+	t.Setenv("NTFY_URL", "")
+	t.Setenv("NTFY_TOPIC", "")
+	t.Setenv("BOARD_LINK_MLFLOW", "http://192.168.1.121:5000")
+	t.Setenv("BOARD_LINK_LOKI", "http://192.168.1.121:3100")
+	c := Load()
+	if c.NtfyURL != "http://192.168.1.121:8091" {
+		t.Fatalf("NtfyURL = %q", c.NtfyURL)
+	}
+	if !strings.HasPrefix(c.MLflowBase(), "http://") || !strings.HasPrefix(c.LokiBase(), "http://") {
+		t.Fatalf("integration bases = %q %q", c.MLflowBase(), c.LokiBase())
 	}
 }

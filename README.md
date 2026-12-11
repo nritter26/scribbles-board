@@ -417,8 +417,8 @@ be set through env. Both channels default to **off**.
   `POST {url}/{topic}`. **Subscribe** additionally polls
   `{url}/{topic}/json?poll=1&since=<timestamp>` every 30 seconds and stores
   incoming messages on the Notifications page, so the board can both send and
-  receive. Any hosted or self-hosted ntfy works, e.g.
-  `http://192.168.1.121:8091/`.
+  receive. The server field starts with the hosted instance
+  `http://192.168.1.121:8091/` and can point at any other ntfy.
 - **Telegram bot**: paste a bot token and chat id, pick events and enable it.
   Training completion (`job.succeeded`) is on by default for Telegram; the
   board's ntfy default is failures, group completion, fleet and reminders.
