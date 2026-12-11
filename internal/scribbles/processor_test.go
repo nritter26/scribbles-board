@@ -2,6 +2,7 @@ package scribbles
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log"
 	"net/http"
@@ -9,10 +10,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"scribbles/internal/db"
+	"scribbles/internal/notify"
 	"scribbles/internal/store"
 )
 
@@ -535,5 +538,76 @@ func TestFinishedJobSendsTrainingReport(t *testing.T) {
 	}
 	if len(n.kinds) != 1 || n.kinds[0] != "job.succeeded" {
 		t.Errorf("ntfy alert kinds = %v", n.kinds)
+	}
+}
+
+type mapSettings map[string]string
+
+func (m mapSettings) GetSetting(_ context.Context, key, def string) (string, error) {
+	if v, ok := m[key]; ok {
+		return v, nil
+	}
+	return def, nil
+}
+
+func TestTelegramReceivesTrainingReportEndToEnd(t *testing.T) {
+	pr, _, _ := testProcessor(t)
+	ctx := context.Background()
+
+	var mu sync.Mutex
+	var texts []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			Text string `json:"text"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		mu.Lock()
+		texts = append(texts, payload.Text)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	n := notify.New(mapSettings{
+		notify.KeyTelegramOn:     "1",
+		notify.KeyTelegramToken:  "123:abc",
+		notify.KeyTelegramChatID: "42",
+		notify.KeyTelegramEvents: "job.succeeded",
+	}, log.New(os.Stderr, "test ", 0), "", "", "", "")
+	n.TelegramBase = srv.URL
+	pr.opts.Notifier = n
+
+	if err := pr.Track(ctx, Job{ID: 142, Type: "mnist_mlp", Status: "QUEUED"}); err != nil {
+		t.Fatal(err)
+	}
+	job := Job{
+		ID: 142, Type: "mnist_mlp", Status: "SUCCEEDED", WorkerID: "mallardhub",
+		Hardware: "GTX 1060 3GB", DurationSeconds: 512,
+		Config: map[string]any{"type": "mnist_mlp", "epochs": float64(20)},
+		History: []MetricPoint{
+			{Key: "train_loss", Step: 1, Value: 2.301},
+			{Key: "train_loss", Step: 20, Value: 0.184},
+			{Key: "val_acc", Step: 1, Value: 0.102},
+			{Key: "val_acc", Step: 20, Value: 0.946},
+		},
+	}
+	if err := pr.Apply(ctx, Event{ID: "live:e2e", Type: "job.succeeded", Job: &job}); err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(texts) != 1 {
+		t.Fatalf("telegram messages = %d, want 1", len(texts))
+	}
+	for _, want := range []string{
+		"Scribbles Cloud — Training Report", "Experiment: MNIST MLP", "Job: #142",
+		"Worker: mallardhub (GTX 1060 3GB)", "Final loss: 0.184", "Final accuracy: 94.6%",
+		"Loss decreased by 92%", "Recommendation:",
+	} {
+		if !strings.Contains(texts[0], want) {
+			t.Errorf("telegram report missing %q:\n%s", want, texts[0])
+		}
 	}
 }
