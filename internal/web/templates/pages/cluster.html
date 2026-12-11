@@ -1,0 +1,79 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div>
+    <div class="crumbs"><a href="/">Projects</a> / <span>Operations</span></div>
+    <h1>Cluster</h1>
+    <p class="muted">Minimal cluster checks derived from <code>cluster-dashboard.md</code>: fleet reachability, the MPC host, GPUs, Kubernetes health and the Android edge worker.</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn ghost" href="/fleet">Worker fleet</a>
+    {{if .GrafanaURL}}<a class="btn ghost" href="{{.GrafanaURL}}" target="_blank" rel="noopener noreferrer">Grafana ↗</a>{{end}}
+  </div>
+</div>
+
+{{if .Error}}<div class="flash error">{{.Error}}</div>{{end}}
+
+{{range .Groups}}
+<section class="panel">
+  <div class="panel-head"><h2>{{.Name}}</h2><span class="pill">{{len .Checks}} checks</span></div>
+  <div class="check-grid">
+    {{range .Checks}}
+    <article class="check-card check-{{.State}}" title="{{.Description}}">
+      <span class="check-label">{{.Name}}</span>
+      <span class="check-value">{{.Display}}</span>
+      <span class="check-foot">
+        <span class="check-state">{{.State}}</span>
+        <span class="muted small">{{.Origin}}</span>
+      </span>
+      {{if .Error}}<span class="danger-text small">{{.Error}}</span>{{end}}
+    </article>
+    {{end}}
+  </div>
+</section>
+{{end}}
+
+<section class="panel">
+  <div class="panel-head"><h2>Ready nodes</h2><span class="pill">{{len .Nodes}} nodes</span></div>
+  {{if .Nodes}}
+  <div class="table-wrap">
+  <table class="data-table">
+    <thead><tr><th>Node</th><th>Ready</th></tr></thead>
+    <tbody>{{range .Nodes}}<tr><td><code>{{index .Labels "node"}}</code></td><td>yes</td></tr>{{end}}</tbody>
+  </table>
+  </div>
+  {{else}}
+  <p class="muted">No Ready nodes reported{{if .Error}} (Prometheus unavailable){{end}}.</p>
+  {{end}}
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>GPUs</h2><span class="pill">{{len .GPUs}} devices</span></div>
+  {{if .GPUs}}
+  <div class="table-wrap">
+  <table class="data-table">
+    <thead><tr><th>GPU</th><th>Model</th><th>Utilisation</th></tr></thead>
+    <tbody>
+    {{range .GPUs}}
+    <tr>
+      <td><code>{{with index .Labels "gpu"}}{{.}}{{else}}—{{end}}</code></td>
+      <td>{{with index .Labels "modelName"}}{{.}}{{else}}—{{end}}</td>
+      <td>{{printf "%.1f%%" .Value}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+  <p class="muted">No GPU exporter series{{if .Error}} (Prometheus unavailable){{end}}.</p>
+  {{end}}
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>Android edge worker</h2></div>
+  <p class="muted">Battery: {{if .AndroidBattOK}}{{printf "%.0f%%" .AndroidBatt}}{{else}}no data{{end}}</p>
+</section>
+
+<p class="muted small">Source: the Grafana dashboard JSON in <code>cluster-dashboard.md</code>. This page keeps the checks, not the full {{.PanelSource}}-panel dashboard; use Grafana for curves and history.</p>
+{{end}}
+{{end}}

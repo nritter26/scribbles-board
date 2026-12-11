@@ -818,3 +818,19 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(3px); 
 .banner-preview.empty { display: none; }
 .project-card.sortable-ghost { opacity: 0.4; }
 .project-card .drag-handle { cursor: grab; }
+
+/* ---------- cluster checks ---------- */
+.check-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.6rem; }
+.check-card { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0.6rem 0.7rem; display: flex; flex-direction: column; gap: 0.25rem; background: var(--surface2); border-left-width: 3px; }
+.check-card.check-ok { border-left-color: #4ade80; }
+.check-card.check-warn { border-left-color: #fbbf24; }
+.check-card.check-danger { border-left-color: #ff5d73; }
+.check-card.check-unknown { border-left-color: var(--border); opacity: 0.8; }
+.check-label { color: var(--muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; }
+.check-value { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.check-foot { display: flex; justify-content: space-between; gap: 0.4rem; flex-wrap: wrap; align-items: baseline; }
+.check-state { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.08em; }
+.check-ok .check-state { color: #4ade80; }
+.check-warn .check-state { color: #fbbf24; }
+.check-danger .check-state { color: #ff5d73; }
+.check-unknown .check-state { color: var(--muted); }
