@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"moscovy/internal/github"
 	"moscovy/internal/store"
 )
 
@@ -442,6 +443,62 @@ func (s *Server) apiDoc(w http.ResponseWriter, r *http.Request) {
 	default:
 		apiError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
+}
+
+// apiProjectGitHub returns the cached GitHub snapshot for a linked project.
+// Add ?refresh=1 to bypass the cache.
+func (s *Server) apiProjectGitHub(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		apiError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	id, ok := paramInt(r, "id")
+	if !ok {
+		apiError(w, http.StatusBadRequest, "invalid project id")
+		return
+	}
+	p, err := s.store.GetProject(r.Context(), id)
+	if err != nil {
+		apiError(w, http.StatusNotFound, "project not found")
+		return
+	}
+	if p.GitHubFullName == "" {
+		apiError(w, http.StatusConflict, "project has no linked GitHub repository")
+		return
+	}
+	s.writeGitHubActivity(w, r, p.GitHubFullName)
+}
+
+// apiGitHubRepo returns the snapshot for any owner/repo, linked or not.
+func (s *Server) apiGitHubRepo(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		apiError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	fullName := s.params(r, "owner") + "/" + s.params(r, "repo")
+	s.writeGitHubActivity(w, r, fullName)
+}
+
+func (s *Server) writeGitHubActivity(w http.ResponseWriter, r *http.Request, fullName string) {
+	ctx := r.Context()
+	var (
+		act *github.Activity
+		err error
+	)
+	if r.URL.Query().Get("refresh") == "1" {
+		act, err = s.gh.RefreshActivity(ctx, fullName)
+	} else {
+		act, err = s.gh.Activity(ctx, fullName)
+	}
+	if err != nil {
+		status := http.StatusBadGateway
+		if !s.gh.Configured() {
+			status = http.StatusServiceUnavailable
+		}
+		apiError(w, status, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, act)
 }
 
 func (s *Server) apiGitHubRepos(w http.ResponseWriter, r *http.Request) {
