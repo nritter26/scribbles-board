@@ -136,6 +136,50 @@ func (c *Client) recentCommits(ctx context.Context, fullName string) ([]Commit, 
 	return out, nil
 }
 
+type issuePayload struct {
+	Number    int    `json:"number"`
+	Title     string `json:"title"`
+	HTMLURL   string `json:"html_url"`
+	Comments  int    `json:"comments"`
+	UpdatedAt string `json:"updated_at"`
+	User      *struct {
+		Login string `json:"login"`
+	} `json:"user"`
+	PullRequest *struct {
+		HTMLURL string `json:"html_url"`
+	} `json:"pull_request"`
+}
+
+// openWork returns open issues and pull requests separately. GitHub's issue
+// list includes pull requests, so they are split by the pull_request marker.
+func (c *Client) openWork(ctx context.Context, fullName string) ([]Issue, []Issue, error) {
+	if !repoNameRE.MatchString(fullName) {
+		return nil, nil, fmt.Errorf("invalid repository %q", fullName)
+	}
+	var payload []issuePayload
+	u := "/repos/" + fullName + "/issues?state=open&per_page=20&sort=updated&direction=desc"
+	if err := c.getJSON(ctx, u, &payload); err != nil {
+		return nil, nil, err
+	}
+	var issues, pulls []Issue
+	for _, p := range payload {
+		it := Issue{
+			Number: p.Number, Title: p.Title, HTMLURL: p.HTMLURL,
+			Comments: p.Comments, UpdatedAt: p.UpdatedAt,
+			IsPull: p.PullRequest != nil,
+		}
+		if p.User != nil {
+			it.Author = p.User.Login
+		}
+		if it.IsPull {
+			pulls = append(pulls, it)
+		} else {
+			issues = append(issues, it)
+		}
+	}
+	return issues, pulls, nil
+}
+
 // activityFetchedAt parses the stored timestamp for cache checks.
 func parseFetchedAt(v string) time.Time {
 	t, _ := time.Parse(time.RFC3339, v)
