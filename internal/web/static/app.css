@@ -58,6 +58,20 @@ input:focus, select:focus, textarea:focus {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 input::placeholder, textarea::placeholder { color: color-mix(in srgb, var(--muted) 70%, transparent); }
+/* Chrome/Safari autofill paints a white background over dark inputs and can
+   leave light text on top of it. Repaint with the surface colour and force a
+   readable text colour so the quick-capture box never becomes white-on-white. */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+  -webkit-text-fill-color: var(--text);
+  -webkit-box-shadow: 0 0 0 1000px var(--surface) inset;
+  box-shadow: 0 0 0 1000px var(--surface) inset;
+  caret-color: var(--text);
+  transition: background-color 9999s ease-out 0s;
+}
 label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.86rem; color: var(--muted); }
 label input, label select, label textarea { color: var(--text); }
 label small { color: var(--muted); font-size: 0.75rem; }
@@ -225,7 +239,8 @@ kbd {
 .palette-label { display: none; }
 .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 0.5rem; }
 .capture-form { display: flex; gap: 0.35rem; }
-.capture-form input { width: 200px; background: var(--surface); border-radius: 999px; padding: 0.36rem 0.75rem; font-size: 0.82rem; }
+.capture-form input { width: 200px; background: var(--surface); color: var(--text); -webkit-text-fill-color: var(--text); border-radius: 999px; padding: 0.36rem 0.75rem; font-size: 0.82rem; }
+.capture-form input:focus { background: var(--surface2); }
 .page { padding: 1.5rem 1.4rem 4rem; max-width: 1500px; width: 100%; margin: 0 auto; }
 
 /* ---------- headings, misc ---------- */
