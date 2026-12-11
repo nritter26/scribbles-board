@@ -448,11 +448,16 @@ func TestTrackShowsSubmittedJobImmediately(t *testing.T) {
 }
 
 type recordingNotifier struct {
-	kinds []string
+	kinds   []string
+	reports []string
 }
 
 func (r *recordingNotifier) Send(_ context.Context, kind, _, _, _ string) {
 	r.kinds = append(r.kinds, kind)
+}
+
+func (r *recordingNotifier) SendReport(_ context.Context, _ string, report string) {
+	r.reports = append(r.reports, report)
 }
 
 func TestPollingDoesNotNotifyForHistoricalJobs(t *testing.T) {
@@ -495,5 +500,40 @@ func TestPollingDoesNotNotifyForHistoricalJobs(t *testing.T) {
 	}
 	if len(n.kinds) != 0 {
 		t.Fatalf("unchanged job notified again: %v", n.kinds)
+	}
+}
+
+func TestFinishedJobSendsTrainingReport(t *testing.T) {
+	pr, _, _ := testProcessor(t)
+	ctx := context.Background()
+	n := &recordingNotifier{}
+	pr.opts.Notifier = n
+
+	if err := pr.Track(ctx, Job{ID: 142, Type: "mnist_mlp", Status: "QUEUED"}); err != nil {
+		t.Fatal(err)
+	}
+	job := Job{
+		ID: 142, Type: "mnist_mlp", Status: "SUCCEEDED", WorkerID: "mallardhub",
+		DurationSeconds: 512, Config: map[string]any{"type": "mnist_mlp", "epochs": float64(20)},
+		History: []MetricPoint{
+			{Key: "train_loss", Step: 1, Value: 2.301},
+			{Key: "train_loss", Step: 20, Value: 0.184},
+			{Key: "val_acc", Step: 1, Value: 0.102},
+			{Key: "val_acc", Step: 20, Value: 0.946},
+		},
+	}
+	if err := pr.Apply(ctx, Event{ID: "live:succeeded:142", Type: "job.succeeded", Job: &job}); err != nil {
+		t.Fatal(err)
+	}
+	if len(n.reports) != 1 {
+		t.Fatalf("reports = %d, want 1", len(n.reports))
+	}
+	for _, want := range []string{"Training Report", "Job: #142", "Final loss: 0.184", "Final accuracy: 94.6%"} {
+		if !strings.Contains(n.reports[0], want) {
+			t.Errorf("report missing %q:\n%s", want, n.reports[0])
+		}
+	}
+	if len(n.kinds) != 1 || n.kinds[0] != "job.succeeded" {
+		t.Errorf("ntfy alert kinds = %v", n.kinds)
 	}
 }

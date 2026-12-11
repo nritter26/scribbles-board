@@ -25,6 +25,12 @@ type Notifier interface {
 	Send(ctx context.Context, kind, title, body, tags string)
 }
 
+// ReportSender is implemented by the notifier for the Telegram training
+// report. It is optional so tests and legacy notifiers keep working.
+type ReportSender interface {
+	SendReport(ctx context.Context, kind, report string)
+}
+
 // Options wires the processor to the board project, link templates and
 // notifications.
 type Options struct {
@@ -227,6 +233,7 @@ func (p *Processor) attachMetrics(ctx context.Context, job *Job) {
 	if err != nil {
 		return
 	}
+	job.History = points
 	if job.Metrics == nil {
 		job.Metrics = map[string]float64{}
 	}
@@ -375,9 +382,11 @@ func (p *Processor) Apply(ctx context.Context, ev Event) error {
 		p.notify(ctx, "job.failed", "Job failed",
 			fmt.Sprintf("#%d %s on %s: %s", job.ID, jobTitle(job),
 				emptyDash(job.WorkerID), failureSummary(job)), "rotating_light")
+		p.sendTrainingReport(ctx, "job.failed", job)
 	}
 	if !replay && strings.EqualFold(job.Status, "SUCCEEDED") {
 		p.notify(ctx, "job.succeeded", "Training finished", successSummary(job), "white_check_mark")
+		p.sendTrainingReport(ctx, "job.succeeded", job)
 		p.notifyGroupFinished(ctx, job)
 	}
 	p.record(ctx, ev)
@@ -406,6 +415,16 @@ func (p *Processor) Track(ctx context.Context, job Job) error {
 		At:   job.CreatedAt,
 		Job:  &job,
 	})
+}
+
+// sendTrainingReport hands the terminal job to the report channel. The short
+// ntfy alert is sent separately, so the bot never mirrors the topic.
+func (p *Processor) sendTrainingReport(ctx context.Context, kind string, job Job) {
+	sender, ok := p.opts.Notifier.(ReportSender)
+	if !ok {
+		return
+	}
+	sender.SendReport(ctx, kind, BuildTrainingReport(job))
 }
 
 func (p *Processor) record(ctx context.Context, ev Event) {
