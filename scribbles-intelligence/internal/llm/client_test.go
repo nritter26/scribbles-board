@@ -73,6 +73,17 @@ func TestAnalyzeRetriesServerErrors(t *testing.T) {
 	}
 }
 
+func TestAnalyzeRejectsInventedNumbers(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"choices":[{"message":{"content":"The run reached 99.9% accuracy, a clear win."}}]}`))
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "m", true, time.Second)
+	if _, err := c.Analyze(context.Background(), sessionReport()); err == nil || !strings.Contains(err.Error(), "unverified number") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 func TestCircuitOpensAndDisabled(t *testing.T) {
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

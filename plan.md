@@ -1,6 +1,8 @@
 # Scribbles Intelligence — implementation plan
 
-Status: proposed (no service code written yet).
+Status: implemented in `scribbles-intelligence/`. See
+`scribbles-intelligence/README.md` for the shipped configuration and the
+read-only training/worker dashboard at `:8090/dashboard`.
 Scope: a new, optional Go service in `scribbles-intelligence/` that reads
 Scribbles, MLflow, Prometheus and Loki, computes statistics, writes a
 structured report, asks a local llama-swap model to narrate it, and delivers
@@ -412,7 +414,7 @@ All values are env vars; safe defaults for the home lab.
 | `LLM_ENABLED` | `1` | `0` = deterministic only |
 | `TELEGRAM_BOT_TOKEN` | empty | Bot token |
 | `TELEGRAM_CHAT_ID` | empty | Target chat |
-| `INTELLIGENCE_DB_PATH` | `/data/intelligence.db` | Dedupe state |
+| `INTELLIGENCE_DB_PATH` | `./data/intelligence.db` (container `/data`) | Dedupe state |
 | `POLL_INTERVAL` | `60s` | New-job detection |
 | `DAILY_AT` | `08:00` | Local daily time |
 | `WEEKLY_AT` | `Mon 08:00` | Local weekly time |

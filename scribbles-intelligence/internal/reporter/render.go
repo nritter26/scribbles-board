@@ -425,7 +425,7 @@ func improvementLines(s *analyzer.Session) []string {
 			out = append(out, fmt.Sprintf("• Accuracy dropped by %.1f percentage points.", -s.Accuracy.DeltaPP))
 		}
 	}
-	if len(out) > 0 {
+	if len(out) > 0 && strings.EqualFold(s.Status, "SUCCEEDED") {
 		out = append(out, "• Training completed successfully.")
 	}
 	return out

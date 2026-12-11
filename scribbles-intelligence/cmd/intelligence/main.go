@@ -40,7 +40,9 @@ func main() {
 		HTTPTimeout: cfg.RequestTimeout, LogTailLines: cfg.LogTailLines,
 	})
 	narrator := llm.New(cfg.LlamaSwapURL, cfg.LLMModel, cfg.LLMEnabled, 20*time.Second)
-	bot := telegram.New(cfg.TelegramToken, cfg.TelegramChatID, 15*time.Second)
+	// Long polling holds the request for 25s, so the client timeout must be
+	// longer than the poll timeout.
+	bot := telegram.New(cfg.TelegramToken, cfg.TelegramChatID, 40*time.Second)
 	if !bot.Enabled() {
 		logger.Printf("Telegram is not configured; reports will be skipped. Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID.")
 	}

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -94,6 +95,12 @@ func (c *Client) Analyze(ctx context.Context, report reporter.Report) (string, e
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
 		text, err := c.once(ctx, payload)
+		if err == nil {
+			if err := validateNumbers(text, string(facts)); err != nil {
+				lastErr = err
+				break
+			}
+		}
 		if err == nil {
 			c.mu.Lock()
 			c.failures = 0
@@ -214,6 +221,23 @@ func cleanOutput(v string) (string, error) {
 		v = string(runes[:1200])
 	}
 	return v, nil
+}
+
+var numberPattern = regexp.MustCompile(`\d+(?:\.\d+)?`)
+
+// validateNumbers rejects narration that introduces any number absent from the
+// facts. The model is allowed to mention only values Go computed.
+func validateNumbers(output, facts string) error {
+	allowed := map[string]bool{}
+	for _, token := range numberPattern.FindAllString(facts, -1) {
+		allowed[token] = true
+	}
+	for _, token := range numberPattern.FindAllString(output, -1) {
+		if !allowed[token] {
+			return fmt.Errorf("LLM output introduced unverified number %q", token)
+		}
+	}
+	return nil
 }
 
 func truncate(v string, n int) string {

@@ -150,13 +150,29 @@ func TestBuildFleet(t *testing.T) {
 	}
 }
 
+func TestBuildDailyIncludesCrossMidnightJobs(t *testing.T) {
+	now := time.Now()
+	from := now.Add(-12 * time.Hour)
+	job := collector.Job{ID: 1, Type: "long_run", Status: "SUCCEEDED", CreatedAt: from.Add(-6 * time.Hour), FinishedAt: now.Add(-time.Hour)}
+	r := run(1, "SUCCEEDED", from.Add(-6*time.Hour), []float64{1, 0.2}, nil)
+	r.FinishedAt = now.Add(-time.Hour)
+	d := BuildDaily(nil, []collector.Job{job}, []collector.Run{r}, from, now, ClusterHealth{})
+	if d.Fleet.TotalJobs != 1 || d.ByType["long_run"] != 1 {
+		t.Errorf("cross-midnight daily = %+v", d)
+	}
+}
+
 func TestBuildDaily(t *testing.T) {
 	now := time.Now()
 	from, to := now.Add(-24*time.Hour), now
 	r := run(1, "SUCCEEDED", now.Add(-time.Hour), []float64{1, 0.2}, []float64{0.7, 0.9})
 	d := BuildDaily(nil, []collector.Job{{ID: 1, Type: "mnist_mlp", Status: "SUCCEEDED", CreatedAt: now.Add(-time.Hour)}}, []collector.Run{r}, from, to, ClusterHealth{})
 	if d.ByType["mnist_mlp"] != 1 || len(d.TopRuns) != 1 {
-		t.Errorf("daily = %+v", d)
+		t.Errorf("daily counts = %+v", d)
+	}
+	if d.Fleet.IdleWorkers != 0 {
+		// No workers were supplied; idle must not be invented.
+		t.Errorf("idle workers = %d", d.Fleet.IdleWorkers)
 	}
 	if d.Day != from.Format("2006-01-02") {
 		t.Errorf("day = %s", d.Day)

@@ -6,8 +6,8 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"sort"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -56,9 +56,6 @@ type Scheduler struct {
 	logger *log.Logger
 	stats  *Stats
 	now    func() time.Time
-
-	mu              sync.Mutex
-	lastFleetBucket string
 }
 
 // New builds a scheduler.
@@ -77,23 +74,33 @@ func (s *Scheduler) Stats() *Stats { return s.stats }
 
 // Run polls until the context is cancelled.
 func (s *Scheduler) Run(ctx context.Context) error {
-	if err := s.bootstrap(ctx); err != nil {
-		s.logger.Printf("intelligence bootstrap: %v", err)
-	}
 	ticker := time.NewTicker(s.cfg.PollInterval)
 	defer ticker.Stop()
-	if err := s.SyncOnce(ctx); err != nil {
-		s.logger.Printf("intelligence sync: %v", err)
-	}
+	bootstrapped := false
 	for {
+		if !bootstrapped {
+			if err := s.bootstrap(ctx); err != nil {
+				// Do not process jobs until the starting cursor is recorded,
+				// otherwise a late-arriving API would replay all history.
+				s.stats.Errors.Add(1)
+				s.logger.Printf("intelligence bootstrap: %v", err)
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-ticker.C:
+					continue
+				}
+			}
+			bootstrapped = true
+		}
+		if err := s.SyncOnce(ctx); err != nil {
+			s.stats.Errors.Add(1)
+			s.logger.Printf("intelligence sync: %v", err)
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-ticker.C:
-			if err := s.SyncOnce(ctx); err != nil {
-				s.stats.Errors.Add(1)
-				s.logger.Printf("intelligence sync: %v", err)
-			}
 		}
 	}
 }
@@ -117,6 +124,10 @@ func (s *Scheduler) bootstrap(ctx context.Context) error {
 	if err := s.store.MarkBootstrapped(); err != nil {
 		return err
 	}
+	// Suppress an immediate fleet message on the very first start. The next
+	// fleet bucket reports normally.
+	fleetKey := "fleet:" + fleetBucket(s.now(), s.cfg.FleetInterval)
+	_, _ = s.store.ClaimReport(fleetKey, "fleet")
 	s.logger.Printf("intelligence bootstrapped with %d existing jobs; no historical reports", len(jobs))
 	return nil
 }
@@ -128,16 +139,6 @@ func (s *Scheduler) SyncOnce(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("list jobs: %w", err)
 	}
-
-	s.mu.Lock()
-	if s.lastFleetBucket == "" {
-		s.lastFleetBucket = fleetBucket(now, s.cfg.FleetInterval)
-	}
-	dueFleet := fleetDue(now, s.cfg.FleetInterval) && fleetBucket(now, s.cfg.FleetInterval) != s.lastFleetBucket
-	if dueFleet {
-		s.lastFleetBucket = fleetBucket(now, s.cfg.FleetInterval)
-	}
-	s.mu.Unlock()
 
 	var firstErr error
 	terminal := map[int64]collector.Job{}
@@ -175,10 +176,8 @@ func (s *Scheduler) SyncOnce(ctx context.Context) error {
 			firstErr = err
 		}
 	}
-	if dueFleet {
-		if err := s.reportFleet(ctx, jobs, now); err != nil && firstErr == nil {
-			firstErr = err
-		}
+	if err := s.reportFleet(ctx, jobs, now); err != nil && firstErr == nil {
+		firstErr = err
 	}
 	if dailyDue(now, s.cfg) {
 		if err := s.reportDaily(ctx, jobs, now); err != nil && firstErr == nil {
@@ -194,7 +193,7 @@ func (s *Scheduler) SyncOnce(ctx context.Context) error {
 }
 
 func (s *Scheduler) reportSession(ctx context.Context, job collector.Job, previousStatus string) error {
-	claim := fmt.Sprintf("session:%d:%s", job.ID, job.Status)
+	claim := fmt.Sprintf("session:%d:%s:%s", job.ID, job.Status, attemptStamp(job))
 	ok, err := s.store.ClaimReport(claim, "session")
 	if err != nil || !ok {
 		return err
@@ -296,15 +295,18 @@ func (s *Scheduler) sendGroupReports(ctx context.Context, groupID string, groupJ
 		s.logger.Printf("comparison %s using deterministic analysis: %v", groupID, err)
 	}
 	claim := "comparison:" + groupID
-	if ok, err := s.store.ClaimReport(claim, "comparison"); err != nil || !ok {
+	ok, err := s.store.ClaimReport(claim, "comparison")
+	if err != nil {
 		return err
 	}
-	if _, err := s.tg.Send(ctx, report.Render(text)); err != nil {
-		s.store.ReleaseReport(claim)
-		return err
+	if ok {
+		if _, err := s.tg.Send(ctx, report.Render(text)); err != nil {
+			s.store.ReleaseReport(claim)
+			return err
+		}
+		s.store.ReportSent(claim, 0)
+		s.recordSend()
 	}
-	s.store.ReportSent(claim, 0)
-	s.recordSend()
 
 	newest := newestRun(runs)
 	if newest.JobID == 0 {
@@ -312,7 +314,7 @@ func (s *Scheduler) sendGroupReports(ctx context.Context, groupID string, groupJ
 	}
 	previous, err := s.previousRuns(ctx, newest, 20)
 	if err != nil {
-		s.logger.Printf("improvement history %s: %v", groupID, err)
+		return fmt.Errorf("improvement history: %w", err)
 	}
 	imp := analyzer.AnalyzeImprovement(newest, previous)
 	impReport := reporter.NewImprovement(imp)
@@ -321,8 +323,12 @@ func (s *Scheduler) sendGroupReports(ctx context.Context, groupID string, groupJ
 		s.logger.Printf("improvement %s using deterministic analysis: %v", groupID, err)
 	}
 	impClaim := fmt.Sprintf("improvement:%d", newest.JobID)
-	if ok, err := s.store.ClaimReport(impClaim, "improvement"); err != nil || !ok {
+	impOK, err := s.store.ClaimReport(impClaim, "improvement")
+	if err != nil {
 		return err
+	}
+	if !impOK {
+		return nil
 	}
 	if _, err := s.tg.Send(ctx, impReport.Render(text)); err != nil {
 		s.store.ReleaseReport(impClaim)
@@ -331,6 +337,15 @@ func (s *Scheduler) sendGroupReports(ctx context.Context, groupID string, groupJ
 	s.store.ReportSent(impClaim, 0)
 	s.recordSend()
 	return nil
+}
+
+// attemptStamp keeps a retried failure from reusing a previous attempt's
+// dedupe key. The API does not expose an attempt number.
+func attemptStamp(job collector.Job) string {
+	if !job.FinishedAt.IsZero() {
+		return job.FinishedAt.UTC().Format(time.RFC3339Nano)
+	}
+	return job.Status
 }
 
 func newestRun(runs []collector.Run) collector.Run {
@@ -348,7 +363,7 @@ func (s *Scheduler) previousRuns(ctx context.Context, current collector.Run, lim
 	if err != nil {
 		return nil, err
 	}
-	var runs []collector.Run
+	candidates := make([]collector.Job, 0, len(jobs))
 	for _, job := range jobs {
 		if job.ID == current.JobID || !job.Terminal() || !strings.EqualFold(job.Status, "SUCCEEDED") {
 			continue
@@ -356,6 +371,13 @@ func (s *Scheduler) previousRuns(ctx context.Context, current collector.Run, lim
 		if !current.StartedAt.IsZero() && !job.StartedAt.IsZero() && job.StartedAt.After(current.StartedAt) {
 			continue
 		}
+		candidates = append(candidates, job)
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		return jobTime(candidates[i]).After(jobTime(candidates[j]))
+	})
+	var runs []collector.Run
+	for _, job := range candidates {
 		run, _, err := s.source.FetchRun(ctx, job.ID)
 		if err != nil {
 			continue

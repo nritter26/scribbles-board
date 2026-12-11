@@ -50,7 +50,9 @@ are stored in SQLite before delivery, so a restart cannot repost a report.
 - cluster CPU, memory and disk pressure from Prometheus,
 - recent jobs and their status.
 
-`/healthz` returns JSON and `/metrics` exposes Prometheus counters.
+`/healthz` returns JSON and `/metrics` exposes Prometheus counters. The
+dashboard has no login of its own; bind it to the LAN and firewall port 8090
+like the board, or put it behind the same reverse proxy.
 
 ## Configuration
 
@@ -67,7 +69,7 @@ are stored in SQLite before delivery, so a restart cannot repost a report.
 | `TELEGRAM_BOT_TOKEN` | empty | Bot token |
 | `TELEGRAM_CHAT_ID` | empty | Reports chat/topic |
 | `TELEGRAM_COMMANDS` | `0` | Enable `/status`, `/session`, `/compare`, `/fleet`, `/daily` |
-| `INTELLIGENCE_DB_PATH` | `/data/intelligence.db` | Dedupe state |
+| `INTELLIGENCE_DB_PATH` | `./data/intelligence.db` (container `/data`) | Dedupe state |
 | `POLL_INTERVAL` | `60s` | Job detection interval |
 | `DAILY_AT` | `08:00` | Local daily report time |
 | `WEEKLY_AT` | `Mon 08:00` | Local weekly report time |

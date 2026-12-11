@@ -82,7 +82,8 @@ func BuildFleet(workers []collector.Worker, jobs []collector.Job, since, now tim
 
 	var durationSum float64
 	var completed int
-	for _, job := range jobs {
+	filtered := jobsInWindow(jobs, since, now)
+	for _, job := range filtered {
 		f.TotalJobs++
 		switch strings.ToUpper(job.Status) {
 		case "SUCCEEDED":
@@ -147,7 +148,7 @@ func BuildFleet(workers []collector.Worker, jobs []collector.Job, since, now tim
 				stat.UtilisationEstimate = 100
 			}
 		}
-		if stat.Jobs == 0 {
+		if stat.Online && stat.Jobs == 0 {
 			f.IdleWorkers++
 		}
 		f.Workers = append(f.Workers, *stat)
@@ -162,6 +163,23 @@ func BuildFleet(workers []collector.Worker, jobs []collector.Job, since, now tim
 		f.Warnings = append(f.Warnings, "Prometheus returned no cluster metrics")
 	}
 	return f
+}
+
+func jobsInWindow(jobs []collector.Job, from, to time.Time) []collector.Job {
+	var out []collector.Job
+	for _, job := range jobs {
+		if job.CreatedAt.IsZero() && job.StartedAt.IsZero() && job.FinishedAt.IsZero() {
+			out = append(out, job)
+			continue
+		}
+		for _, at := range []time.Time{job.CreatedAt, job.StartedAt, job.FinishedAt} {
+			if !at.IsZero() && !at.Before(from) && !at.After(to) {
+				out = append(out, job)
+				break
+			}
+		}
+	}
+	return out
 }
 
 func jobDuration(job collector.Job) float64 {
@@ -187,17 +205,7 @@ type Daily struct {
 
 // BuildDaily filters jobs to the window and adds experiment breakdowns.
 func BuildDaily(workers []collector.Worker, jobs []collector.Job, runs []collector.Run, from, to time.Time, cluster ClusterHealth) Daily {
-	var inWindow []collector.Job
-	for _, job := range jobs {
-		at := job.CreatedAt
-		if at.IsZero() {
-			at = job.StartedAt
-		}
-		if !at.IsZero() && (at.Before(from) || at.After(to)) {
-			continue
-		}
-		inWindow = append(inWindow, job)
-	}
+	inWindow := jobsInWindow(jobs, from, to)
 	fleet := BuildFleet(workers, inWindow, from, to, cluster)
 	d := Daily{
 		Day:    from.Format("2006-01-02"),
@@ -216,7 +224,11 @@ func BuildDaily(workers []collector.Worker, jobs []collector.Job, runs []collect
 	// Top successful runs by final accuracy, then lower loss.
 	var succeeded []collector.Run
 	for _, run := range runs {
-		if !run.StartedAt.IsZero() && (run.StartedAt.Before(from) || run.StartedAt.After(to)) {
+		at := run.FinishedAt
+		if at.IsZero() {
+			at = run.StartedAt
+		}
+		if !at.IsZero() && (at.Before(from) || at.After(to)) {
 			continue
 		}
 		if strings.EqualFold(run.Status, "SUCCEEDED") {

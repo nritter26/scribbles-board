@@ -44,7 +44,7 @@ const (
 	DefaultLokiURL       = "http://loki:3100"
 	DefaultLlamaSwapURL  = "http://192.168.1.121:11435"
 	DefaultLLMModel      = "qwen2.5-0.5b"
-	DefaultDBPath        = "/data/intelligence.db"
+	DefaultDBPath        = "./data/intelligence.db"
 )
 
 // Load reads the environment. It does not require credentials: collectors and

@@ -129,10 +129,7 @@ func TestSessionReportAndDedupe(t *testing.T) {
 	if err := s.SyncOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(sender.sent) != 1 {
-		t.Fatalf("sent = %d: %v", len(sender.sent), sender.sent)
-	}
-	text := sender.sent[0]
+	text := findReport(t, sender.sent, "Training Report")
 	for _, want := range []string{"Training Report", "MNIST", "94.0%", "model analysis"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("report missing %q:\n%s", want, text)
@@ -145,8 +142,8 @@ func TestSessionReportAndDedupe(t *testing.T) {
 	if err := s.SyncOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(sender.sent) != 1 {
-		t.Errorf("duplicate session report: %d", len(sender.sent))
+	if n := countReports(sender.sent, "Training Report"); n != 1 {
+		t.Errorf("duplicate session report: %d", n)
 	}
 }
 
@@ -167,8 +164,33 @@ func TestSessionFailureReleasesClaim(t *testing.T) {
 	if err := s.SyncOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(sender.sent) != 1 {
-		t.Errorf("retry after failure sent = %d", len(sender.sent))
+	findReport(t, sender.sent, "Training Report")
+}
+
+func TestRetriedFailureGetsFreshReport(t *testing.T) {
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	first := collector.Job{ID: 8, Status: "FAILED", CreatedAt: now.Add(-time.Hour), FinishedAt: now.Add(-30 * time.Minute)}
+	source := &fakeSource{
+		jobs: []collector.Job{first},
+		runs: map[int64]collector.Run{8: sampleRun(8, "FAILED", now.Add(-time.Hour))},
+	}
+	sender := &fakeSender{enabled: true}
+	s, store := newTestScheduler(t, source, sender, now)
+	store.MarkBootstrapped()
+	if err := s.SyncOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// A retry went through RUNNING and failed again at a later time. The
+	// intermediate status is what the poller normally observes.
+	if err := store.MarkSeen(8, "RUNNING", false); err != nil {
+		t.Fatal(err)
+	}
+	source.jobs[0].FinishedAt = now.Add(-time.Minute)
+	if err := s.SyncOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := countReports(sender.sent, "Training Report"); n != 2 {
+		t.Errorf("retried failure sessions = %d, want 2", n)
 	}
 }
 
@@ -203,8 +225,8 @@ func TestGroupComparisonAndImprovement(t *testing.T) {
 	if !comparison || !improvement {
 		t.Fatalf("group reports missing (comparison=%v improvement=%v): %d messages", comparison, improvement, len(sender.sent))
 	}
-	if len(sender.sent) != 4 {
-		t.Errorf("sent = %d, want 2 sessions + comparison + improvement", len(sender.sent))
+	if n := countReports(sender.sent, "Training Report"); n != 2 {
+		t.Errorf("session reports = %d, want 2", n)
 	}
 }
 
@@ -216,20 +238,33 @@ func TestFleetTrigger(t *testing.T) {
 	sender := &fakeSender{enabled: true}
 	s, store := newTestScheduler(t, source, sender, now)
 	store.MarkBootstrapped()
-	s.lastFleetBucket = "old"
 
 	if err := s.SyncOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(sender.sent) != 1 || !strings.Contains(sender.sent[0], "Fleet Report") {
-		t.Fatalf("sent = %v", sender.sent)
-	}
+	findReport(t, sender.sent, "Fleet Report")
 	if err := s.SyncOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(sender.sent) != 1 {
-		t.Errorf("duplicate fleet report: %d", len(sender.sent))
+	if n := countReports(sender.sent, "Fleet Report"); n != 1 {
+		t.Errorf("duplicate fleet report: %d", n)
 	}
+}
+
+func TestFleetFailureRetriesNextTick(t *testing.T) {
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	source := &fakeSource{workers: []collector.Worker{{ID: "w", Online: true, Slots: 1}}}
+	sender := &fakeSender{enabled: true, fail: true}
+	s, store := newTestScheduler(t, source, sender, now)
+	store.MarkBootstrapped()
+	if err := s.SyncOnce(context.Background()); err == nil {
+		t.Fatal("expected fleet delivery error")
+	}
+	sender.fail = false
+	if err := s.SyncOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	findReport(t, sender.sent, "Fleet Report")
 }
 
 func TestDailyTrigger(t *testing.T) {
@@ -248,11 +283,9 @@ func TestDailyTrigger(t *testing.T) {
 	if err := s.SyncOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(sender.sent) != 1 || !strings.Contains(sender.sent[0], "Daily Report") {
-		t.Fatalf("sent = %v", sender.sent)
-	}
-	if !strings.Contains(sender.sent[0], "mnist_mlp") {
-		t.Errorf("daily missing experiment:\n%s", sender.sent[0])
+	text := findReport(t, sender.sent, "Daily Report")
+	if !strings.Contains(text, "mnist_mlp") {
+		t.Errorf("daily missing experiment:\n%s", text)
 	}
 }
 
@@ -272,9 +305,28 @@ func TestWeeklyTrigger(t *testing.T) {
 	if err := s.SyncOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(sender.sent) != 1 || !strings.Contains(sender.sent[0], "Weekly Report") {
-		t.Fatalf("sent = %v", sender.sent)
+	findReport(t, sender.sent, "Weekly Report")
+}
+
+func findReport(t *testing.T, sent []string, title string) string {
+	t.Helper()
+	for _, text := range sent {
+		if strings.Contains(text, title) {
+			return text
+		}
 	}
+	t.Fatalf("no %q report in %d messages", title, len(sent))
+	return ""
+}
+
+func countReports(sent []string, title string) int {
+	n := 0
+	for _, text := range sent {
+		if strings.Contains(text, title) {
+			n++
+		}
+	}
+	return n
 }
 
 func TestDisabledTelegramMarksSeen(t *testing.T) {

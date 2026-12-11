@@ -117,10 +117,7 @@ func (s *Scheduler) runsForWindow(ctx context.Context, jobs []collector.Job, fro
 		if !job.Terminal() {
 			continue
 		}
-		at := job.CreatedAt
-		if at.IsZero() {
-			at = job.StartedAt
-		}
+		at := jobTime(job)
 		if !at.IsZero() && (at.Before(from) || at.After(to)) {
 			continue
 		}
@@ -147,12 +144,15 @@ func (s *Scheduler) runsForWindow(ctx context.Context, jobs []collector.Job, fro
 func jobsSince(jobs []collector.Job, since time.Time) []collector.Job {
 	var out []collector.Job
 	for _, job := range jobs {
-		at := job.CreatedAt
-		if at.IsZero() {
-			at = job.StartedAt
-		}
-		if at.IsZero() || !at.Before(since) {
+		if job.CreatedAt.IsZero() && job.StartedAt.IsZero() {
 			out = append(out, job)
+			continue
+		}
+		for _, at := range []time.Time{job.CreatedAt, job.StartedAt, job.FinishedAt} {
+			if !at.IsZero() && !at.Before(since) {
+				out = append(out, job)
+				break
+			}
 		}
 	}
 	return out
@@ -166,10 +166,6 @@ func jobTime(job collector.Job) time.Time {
 		return job.StartedAt
 	}
 	return job.CreatedAt
-}
-
-func (s *Scheduler) clusterHealth(ctx context.Context) analyzer.ClusterHealth {
-	return s.source.ClusterHealth(ctx)
 }
 
 // dailyDue reports whether the configured daily time has passed today.
@@ -204,10 +200,6 @@ func fleetBucket(now time.Time, interval time.Duration) string {
 		interval = 6 * time.Hour
 	}
 	return now.UTC().Truncate(interval).Format("20060102T1504")
-}
-
-func fleetDue(now time.Time, interval time.Duration) bool {
-	return interval > 0
 }
 
 func isoWeek(t time.Time) string {
