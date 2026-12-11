@@ -51,6 +51,9 @@ type Job struct {
 	Tags            []string           `json:"tags"`
 	CreatedAt       string             `json:"created_at"`
 	UpdatedAt       string             `json:"updated_at"`
+	// History is the full metric series fetched by the poller. It never comes
+	// from the API job payload.
+	History []MetricPoint `json:"-"`
 }
 
 // UnmarshalJSON accepts the API shape and the legacy event shape. Timestamps
