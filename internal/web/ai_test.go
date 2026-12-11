@@ -272,15 +272,16 @@ func TestExpandSweepCombinations(t *testing.T) {
 }
 
 func TestNormalizeExecutionTarget(t *testing.T) {
+	// The API enum is worker | kubernetes.
 	cases := map[string]string{
 		"":           "",
-		"pull":       "pull",
-		" PULL ":     "pull",
-		"worker":     "pull",
-		"api":        "pull",
-		"k8s":        "k8s",
-		"Kubernetes": "k8s",
-		"controller": "k8s",
+		"pull":       "worker",
+		" PULL ":     "worker",
+		"worker":     "worker",
+		"api":        "worker",
+		"k8s":        "kubernetes",
+		"Kubernetes": "kubernetes",
+		"controller": "kubernetes",
 		"something":  "",
 	}
 	for in, want := range cases {

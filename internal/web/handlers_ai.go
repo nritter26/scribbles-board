@@ -234,12 +234,34 @@ func (s *Server) handleJobRetry(w http.ResponseWriter, r *http.Request) {
 		s.errorRedirect(w, r, target, err)
 		return
 	}
-	if err := s.scrib.Retry(r.Context(), job.ScribblesJobID); err != nil {
+	if err := s.scrib.Retry(r.Context(), job.ScribblesJobID); err == nil {
+		_ = s.store.SetJobStatus(r.Context(), job.ScribblesJobID, "QUEUED")
+		s.flashRedirect(w, r, target, "Retry requested for job #"+strconv.FormatInt(job.ScribblesJobID, 10))
+		return
+	} else if !missingEndpoint(err) {
 		s.errorRedirect(w, r, target, err)
 		return
 	}
-	_ = s.store.SetJobStatus(r.Context(), job.ScribblesJobID, "QUEUED")
-	s.flashRedirect(w, r, target, "Retry requested for job #"+strconv.FormatInt(job.ScribblesJobID, 10))
+	// The current API has no /retry route. Resubmit the stored config instead
+	// so the action still does the useful thing.
+	var cfg map[string]any
+	_ = json.Unmarshal([]byte(job.Config), &cfg)
+	jobType := job.JobType
+	if jobType == "" {
+		if v, ok := cfg["type"].(string); ok {
+			jobType = v
+		}
+	}
+	payload := buildSubmitPayload(jobType, "", cfg, nil)
+	newJob, err := s.scrib.Submit(r.Context(), payload)
+	if err != nil {
+		s.errorRedirect(w, r, target, err)
+		return
+	}
+	if newJob.ID > 0 {
+		_ = s.jobs.Track(r.Context(), newJob)
+	}
+	s.flashRedirect(w, r, target, "Re-submitted as job #"+strconv.FormatInt(newJob.ID, 10)+" (the API has no retry route)")
 }
 
 func (s *Server) handleJobSubmit(w http.ResponseWriter, r *http.Request) {
@@ -262,16 +284,7 @@ func (s *Server) handleJobSubmit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	payload := map[string]any{"type": name, "config": cfg}
-	if title != "" {
-		payload["title"] = title
-	}
-	if tags := splitTags(r.PostFormValue("tags")); len(tags) > 0 {
-		payload["tags"] = tags
-	}
-	if execTarget := normalizeExecutionTarget(r.PostFormValue("target")); execTarget != "" {
-		payload["execution_target"] = execTarget
-	}
+	payload := buildSubmitPayload(name, r.PostFormValue("target"), cfg, jobRequirementsForm(r))
 	job, err := s.scrib.Submit(ctx, payload)
 	if err != nil {
 		s.errorRedirect(w, r, target, err)
@@ -280,9 +293,12 @@ func (s *Server) handleJobSubmit(w http.ResponseWriter, r *http.Request) {
 	if r.PostFormValue("save_template") != "" && raw != "" {
 		_ = s.store.SaveJobTemplate(ctx, name, raw)
 	}
-	// Show the job on the board immediately; the scheduler events will keep it
-	// up to date from here.
+	// Show the job on the board immediately; the poll loop keeps it up to date
+	// from here.
 	if job.ID > 0 {
+		if job.Title == "" {
+			job.Title = title
+		}
 		if err := s.jobs.Track(ctx, job); err != nil {
 			s.logger.Printf("submit: track job #%d: %v", job.ID, err)
 		}
@@ -291,7 +307,7 @@ func (s *Server) handleJobSubmit(w http.ResponseWriter, r *http.Request) {
 	if job.ID > 0 {
 		msg += " as job #" + strconv.FormatInt(job.ID, 10)
 	}
-	if payload["execution_target"] == "k8s" {
+	if payload["execution_target"] == "kubernetes" {
 		msg += " on the Kubernetes path"
 	}
 	s.flashRedirect(w, r, target, msg)
@@ -339,17 +355,67 @@ func expandSweep(base map[string]any, grid map[string][]any) ([]map[string]any, 
 }
 
 // normalizeExecutionTarget accepts the form values used by the submit forms
-// and returns the API value: "pull" for HTTP pull workers, "k8s" for the
-// Kubernetes controller path, or "" when the scheduler default applies.
+// and returns the API enum: "worker" for HTTP pull workers, "kubernetes" for
+// the controller path, or "" when the scheduler default applies.
+// missingEndpoint reports whether an API error is a 404/405, used to fall back
+// when an optional route is absent.
+func missingEndpoint(err error) bool {
+	msg := err.Error()
+	return strings.Contains(msg, " 404 ") || strings.Contains(msg, " 405 ")
+}
+
 func normalizeExecutionTarget(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "pull", "worker", "pull-worker", "api":
-		return "pull"
+		return "worker"
 	case "k8s", "kubernetes", "controller":
-		return "k8s"
+		return "kubernetes"
 	default:
 		return ""
 	}
+}
+
+// jobRequirementsForm reads the optional scheduling requirements. The API
+// rejects unknown keys, so only the documented fields are sent.
+func jobRequirementsForm(r *http.Request) map[string]any {
+	out := map[string]any{}
+	if v := strings.ToLower(strings.TrimSpace(r.PostFormValue("accelerator"))); v == "cpu" || v == "cuda" {
+		out["accelerator"] = v
+	}
+	for _, key := range []string{"min_memory_mb", "min_vram_mb"} {
+		if v := strings.TrimSpace(r.PostFormValue(key)); v != "" {
+			if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+				out[key] = n
+			}
+		}
+	}
+	if v := splitTags(r.PostFormValue("platforms")); len(v) > 0 {
+		out["platforms"] = v
+	}
+	if v := splitTags(r.PostFormValue("architectures")); len(v) > 0 {
+		out["architectures"] = v
+	}
+	return out
+}
+
+// buildSubmitPayload matches POST /jobs: the workload type lives inside
+// config, requirements are top level and execution_target is the API enum.
+func buildSubmitPayload(jobType, target string, cfg map[string]any, requirements map[string]any) map[string]any {
+	body := map[string]any{}
+	for k, v := range cfg {
+		body[k] = v
+	}
+	if jobType != "" {
+		body["type"] = jobType
+	}
+	payload := map[string]any{"config": body}
+	if len(requirements) > 0 {
+		payload["requirements"] = requirements
+	}
+	if v := normalizeExecutionTarget(target); v != "" {
+		payload["execution_target"] = v
+	}
+	return payload
 }
 
 func splitTags(raw string) []string {
@@ -412,13 +478,7 @@ func (s *Server) handleJobSweep(w http.ResponseWriter, r *http.Request) {
 	var lastErr error
 	for i, cfg := range combos {
 		title := fmt.Sprintf("%s %d/%d", prefix, i+1, len(combos))
-		payload := map[string]any{
-			"type": jobType, "config": cfg, "group_id": groupID,
-			"title": title, "tags": []string{"sweep"},
-		}
-		if execTarget := normalizeExecutionTarget(r.PostFormValue("target")); execTarget != "" {
-			payload["execution_target"] = execTarget
-		}
+		payload := buildSubmitPayload(jobType, r.PostFormValue("target"), cfg, jobRequirementsForm(r))
 		job, err := s.scrib.Submit(ctx, payload)
 		if err != nil {
 			failed++
@@ -426,6 +486,10 @@ func (s *Server) handleJobSweep(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if job.ID > 0 {
+			if job.Title == "" {
+				job.Title = title
+			}
+			job.GroupID = groupID
 			if err := s.jobs.Track(ctx, job); err != nil {
 				s.logger.Printf("sweep: track job #%d: %v", job.ID, err)
 			}
