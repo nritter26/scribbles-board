@@ -7,11 +7,17 @@ RUN apk add --no-cache ca-certificates git
 COPY go.mod go.sum ./
 RUN go mod download
 
-COPY . .
+# Copy only the Go sources and migrations. The reference API in scribs/ and
+# deployment secrets never enter the build stage.
+COPY cmd ./cmd
+COPY internal ./internal
+COPY migrations ./migrations
 RUN CGO_ENABLED=0 GOOS=linux go build -buildvcs=false -trimpath \
     -ldflags="-s -w" -o /out/board ./cmd/board
 
 FROM alpine:3.22
+LABEL org.opencontainers.image.title="Scribbles Board" \
+      org.opencontainers.image.description="Self-hosted kanban board with a Scribbles operations console, MLflow, Loki and notifications"
 
 RUN apk add --no-cache ca-certificates tzdata \
     && addgroup -S -g 10001 board \
