@@ -7,7 +7,9 @@ structured report, asks a local llama-swap model to narrate it, and delivers
 it to Telegram.
 
 The existing board keeps its deterministic Telegram reports. This service is
-additional and must be safe to disable without affecting the board.
+additional and must be safe to disable without affecting the board. PostgreSQL
+stays internal to the existing stack and is not read or written by this
+service; report dedupe state is SQLite in the service volume.
 
 ---
 
@@ -402,9 +404,9 @@ All values are env vars; safe defaults for the home lab.
 |---|---|---|
 | `SCRIBBLES_API_URL` | `http://192.168.1.121:8181` | Scheduler API |
 | `SCRIBBLES_API_TOKEN` / `WORKER_TOKEN` | empty | API auth |
-| `MLFLOW_URL` | `http://192.168.1.121:5000` | Tracking server |
-| `PROMETHEUS_URL` | `http://192.168.1.121:9090` | Hardware metrics |
-| `LOKI_URL` | `http://192.168.1.121:3100` | Log tail |
+| `MLFLOW_URL` | `http://mlflow:5000` | Tracking server (Docker network) |
+| `PROMETHEUS_URL` | `http://prometheus:9090` | Hardware metrics (Docker network) |
+| `LOKI_URL` | `http://loki:3100` | Log tail (Docker network) |
 | `LLAMA_SWAP_URL` | `http://192.168.1.121:11435` | LLM endpoint |
 | `LLM_MODEL` | `qwen2.5-0.5b` | llama-swap model id |
 | `LLM_ENABLED` | `1` | `0` = deterministic only |

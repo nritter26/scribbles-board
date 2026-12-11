@@ -144,6 +144,64 @@ services:
     networks:
       - scribbles
 
+  # Optional training intelligence service: read-only collectors, LLM
+  # narration and Telegram reports. Start with:
+  #   docker compose --profile intelligence up -d --build
+  # The dashboard is http://<host>:8090/dashboard.
+  intelligence:
+    build:
+      context: ./scribbles-intelligence
+      dockerfile: Dockerfile
+    image: scribbles-intelligence:latest
+    container_name: scribbles-intelligence
+    restart: unless-stopped
+    init: true
+    profiles: ["intelligence"]
+
+    environment:
+      HTTP_ADDR: ":8090"
+      INTELLIGENCE_DB_PATH: /data/intelligence.db
+      TIMEZONE: ${TIMEZONE:-UTC}
+
+      SCRIBBLES_API_URL: ${SCRIBBLES_API_URL:-http://192.168.1.121:8181}
+      SCRIBBLES_API_TOKEN: ${SCRIBBLES_API_TOKEN:-}
+      WORKER_TOKEN: ${WORKER_TOKEN:-}
+
+      # Internal Docker-network service names.
+      MLFLOW_URL: ${INTELLIGENCE_MLFLOW_URL:-http://mlflow:5000}
+      PROMETHEUS_URL: ${INTELLIGENCE_PROMETHEUS_URL:-http://prometheus:9090}
+      LOKI_URL: ${INTELLIGENCE_LOKI_URL:-http://loki:3100}
+
+      LLAMA_SWAP_URL: ${LLAMA_SWAP_URL:-http://192.168.1.121:11435}
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5-0.5b}
+      LLM_ENABLED: ${LLM_ENABLED:-1}
+
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+
+      POLL_INTERVAL: ${INTELLIGENCE_POLL_INTERVAL:-60s}
+      FLEET_INTERVAL: ${INTELLIGENCE_FLEET_INTERVAL:-6h}
+      DAILY_AT: ${INTELLIGENCE_DAILY_AT:-08:00}
+      WEEKLY_AT: ${INTELLIGENCE_WEEKLY_AT:-Mon 08:00}
+      LOG_TAIL_LINES: ${INTELLIGENCE_LOG_TAIL_LINES:-80}
+
+    ports:
+      - "8090:8090"
+
+    volumes:
+      - intelligence-data:/data
+
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+    networks:
+      - scribbles
+      - monitoring
+
   # Continuous SQLite replication to Silo.
   litestream:
     image: litestream/litestream:0.3
@@ -180,6 +238,7 @@ services:
 volumes:
   board-data:
   minio-data:
+  intelligence-data:
 
 networks:
   scribbles:

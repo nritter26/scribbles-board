@@ -145,6 +145,24 @@ curl -fsS http://127.0.0.1:8080/healthz
 docker compose logs -f board
 ```
 
+### Optional training intelligence
+
+The `intelligence` service is opt-in and separate from the board. It reads the
+Scribbles API, MLflow, Prometheus and Loki over the Docker network, generates
+the five report types, narrates them with llama-swap, and posts to Telegram.
+It also serves a read-only training/worker dashboard on port `8090`.
+
+```bash
+docker compose --profile intelligence up -d --build
+curl -fsS http://127.0.0.1:8090/healthz
+open http://<host>:8090/dashboard
+```
+
+Its endpoints are `MLFLOW_URL=http://mlflow:5000`,
+`PROMETHEUS_URL=http://prometheus:9090` and `LOKI_URL=http://loki:3100` by
+default; PostgreSQL is internal and is not used by this service. See
+[`scribbles-intelligence/README.md`](scribbles-intelligence/README.md).
+
 ### Change credentials
 
 ```bash
@@ -462,6 +480,70 @@ scribbles_events_errors
 scribbles_jobs_failed_total
 ```
 
+## Training Intelligence service
+
+`scribbles-intelligence/` is a standalone Go module and container. It is the
+LLM-assisted layer above the board's deterministic Telegram session report. It
+never writes jobs, cancels work or touches PostgreSQL; it is safe to stop and
+remove.
+
+```
+Scribbles API ─┐
+MLflow ────────┤
+Prometheus ────┼──> collectors → Go statistics → structured facts → llama-swap
+Loki ──────────┘                                      │                  │
+                                                      └──> Telegram <────┘
+```
+
+**Reports** (Telegram):
+
+1. **Session summaries** — one run's experiment, worker, hardware, duration,
+   loss/accuracy curve endpoints, epochs, stability, GPU/CPU/RAM peaks,
+   artifacts and recommendation.
+2. **Run comparisons** — completed groups/sweeps: differing hyperparameters,
+   hardware, duration, final metrics and the best run; different datasets are
+   never ranked.
+3. **Improvement analysis** — newest group run versus the previous successful
+   run of the same experiment, with accuracy points, loss percentage, effect
+   size and an explicit verdict.
+4. **Fleet summaries** — worker contribution, success rate, training time,
+   utilisation estimate, free VRAM/RAM, GPU and cluster pressure.
+5. **Daily/weekly reports** — platform-wide activity, experiments, top runs,
+   worker participation and anomalies.
+
+All numbers are computed in Go. The model receives only structured facts and
+sanitized, untrusted logs; it writes 3–5 sentences. If llama-swap is down or
+returns garbage, the deterministic analysis is sent instead. The first start
+records existing jobs, so deploying it does not replay history. SQLite claims
+prevent a restart from reposting the same report.
+
+**Dashboard** (`:8090/dashboard`): latest MLflow loss/accuracy curves, recent
+experiment runs and params, Scribbles worker capacity (slots, GPU, free
+VRAM/RAM, heartbeat), Prometheus cluster CPU/memory/disk and recent jobs.
+`/healthz` and `/metrics` are exposed too.
+
+**Configuration** (compose profile passes these through):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `MLFLOW_URL` | `http://mlflow:5000` | MLflow tracking server |
+| `PROMETHEUS_URL` | `http://prometheus:9090` | Cluster metrics |
+| `LOKI_URL` | `http://loki:3100` | Log tail context |
+| `LLAMA_SWAP_URL` | `http://192.168.1.121:11435` | llama-swap endpoint |
+| `LLM_MODEL` | `qwen2.5-0.5b` | Model id served by llama-swap |
+| `LLM_ENABLED` | `1` | `0` = deterministic reports only |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | blank | Report delivery |
+| `INTELLIGENCE_DB_PATH` | `/data/intelligence.db` | Dedupe state |
+| `POLL_INTERVAL` | `60s` | Job detection |
+| `FLEET_INTERVAL` | `6h` | Fleet cadence |
+| `DAILY_AT` / `WEEKLY_AT` | `08:00` / `Mon 08:00` | Local report times |
+| `TIMEZONE` | `UTC` | Report day boundary |
+| `HTTP_ADDR` | `:8090` | Dashboard listener |
+
+To avoid duplicate Telegram messages, give the service a separate report
+chat/topic or turn off the board's Telegram report in **Settings →
+Notifications**. The board's ntfy pub/sub feed is unchanged.
+
 ### What is not implemented yet
 
 The Scribbles API has no checkpoint browser, dataset registry, energy per run,
@@ -665,6 +747,16 @@ docker compose start board litestream
 
 ```
 cmd/board/            server entrypoint + `add` / `hash` CLI
+scribbles-intelligence/  optional training intelligence service (separate Go module)
+  cmd/intelligence/      service entrypoint
+  internal/collector/    Scribbles, MLflow, Prometheus and Loki readers
+  internal/analyzer/     deterministic session/comparison/trend/fleet statistics
+  internal/reporter/     five structured reports + Telegram rendering
+  internal/llm/          llama-swap narration with fallback and circuit breaker
+  internal/telegram/     report delivery
+  internal/scheduler/    job transitions and daily/weekly/fleet reports
+  internal/dashboard/    training + worker dashboard
+  internal/state/        SQLite report claims
 internal/
   auth/               sessions, CSRF, bcrypt, bearer token
   config/             environment loading
