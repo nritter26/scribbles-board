@@ -13,6 +13,7 @@ services:
     container_name: scribbles-board
     restart: unless-stopped
     init: true
+
     environment:
       BOARD_ADDR: ":8080"
       BOARD_MODE: ${BOARD_MODE:-ai}
@@ -20,111 +21,149 @@ services:
       BOARD_PROJECT_NAME: ${BOARD_PROJECT_NAME:-Scribbles AI}
       BOARD_DB_PATH: /data/board.db
       BOARD_DATA_DIR: /data
+
       BOARD_PASSWORD_HASH: ${BOARD_PASSWORD_HASH}
       BOARD_API_TOKEN: ${BOARD_API_TOKEN}
+
       S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
       S3_REGION: ${S3_REGION:-us-east-1}
       S3_BUCKET: ${S3_BUCKET:-board-uploads}
       S3_ACCESS_KEY: ${MINIO_ROOT_USER}
       S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+
       BOARD_HUB_URL: ${BOARD_HUB_URL:-http://192.168.1.121:9088/hub}
       BOARD_SCRIBBLES_URL: ${BOARD_SCRIBBLES_URL:-http://192.168.1.121:8181/main}
+
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-20}
+
       NTFY_URL: ${NTFY_URL:-}
       NTFY_TOPIC: ${NTFY_TOPIC:-}
+
       SCRIBBLES_API_URL: ${SCRIBBLES_API_URL:-http://192.168.1.121:8181}
       SCRIBBLES_API_TOKEN: ${SCRIBBLES_API_TOKEN:-}
-      HOOK_LISTEN: ${HOOK_LISTEN:-:8181}
+
+      # Webhook listener inside the container.
+      HOOK_LISTEN: ${HOOK_LISTEN:-:8182}
       HOOK_SECRET: ${HOOK_SECRET:-}
+
       BOARD_LINK_MLFLOW: ${BOARD_LINK_MLFLOW:-}
       BOARD_LINK_GRAFANA: ${BOARD_LINK_GRAFANA:-}
       BOARD_LINK_LOKI: ${BOARD_LINK_LOKI:-}
       BOARD_LINK_WORKERS: ${BOARD_LINK_WORKERS:-}
+
       ALERT_WORKER_OFFLINE_MINUTES: ${ALERT_WORKER_OFFLINE_MINUTES:-10}
       ALERT_QUEUED_MINUTES: ${ALERT_QUEUED_MINUTES:-15}
+
     ports:
-      - "8080:8080"
-      # Webhook listener. Keep it LAN-only and let only the Scribbles API
-      # host reach it; never expose this port to the internet.
-      - "8181:8181"
+      # Scribbles Board web interface.
+      - "8182:8080"
+
+      # Webhook listener.
+      - "8183:8182"
+
     volumes:
       - board-data:/data
+
     depends_on:
       minio-init:
         condition: service_completed_successfully
+
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
       interval: 30s
       timeout: 5s
       retries: 5
       start_period: 20s
+
     networks:
       - scribbles
-      # Prometheus scrapes /metrics over the shared monitoring network. The
-      # network is expected to exist on the Docker host; remove this entry
-      # when the board is not part of that stack.
       - monitoring
 
-  # Silo is the community-maintained MinIO fork published as pgsty/minio.
-  # The S3 API (9000) and console (9001) stay on the internal network; the
-  # board and Litestream reach them through the compose DNS name `minio`.
+  # Silo: community-maintained MinIO fork published as pgsty/minio.
+  # S3 API and console remain internal to the Docker network.
   minio:
     image: ${MINIO_IMAGE:-pgsty/minio:RELEASE.2026-08-04T00-00-00Z}
     container_name: scribbles-board-minio
     restart: unless-stopped
-    command: ["server", "/data", "--console-address", ":9001"]
+
+    command:
+      - server
+      - /data
+      - --console-address
+      - ":9001"
+
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
       MINIO_REGION: ${S3_REGION:-us-east-1}
-      # Used by the readiness probe below (root credentials are URL-safe hex).
+
       MC_HOST_local: http://${MINIO_ROOT_USER}:${MINIO_ROOT_PASSWORD}@127.0.0.1:9000
+
     volumes:
       - minio-data:/data
+
     healthcheck:
       test: ["CMD", "/usr/bin/mcli", "ready", "local"]
       interval: 15s
       timeout: 10s
       retries: 10
       start_period: 20s
+
     networks:
       - scribbles
 
-  # One-shot: creates the uploads and backup buckets with Silo's bundled mcli.
-  # Idempotent, so every deploy and restart can run it safely.
+  # Creates uploads and backup buckets.
+  # Idempotent: safe to execute on every deployment.
   minio-init:
     image: ${MINIO_IMAGE:-pgsty/minio:RELEASE.2026-08-04T00-00-00Z}
     container_name: scribbles-board-minio-init
     restart: "no"
+
     entrypoint: ["/usr/bin/mcli"]
-    command: ["mb", "--ignore-existing", "local/board-uploads", "local/board-backups"]
+
+    command:
+      - mb
+      - --ignore-existing
+      - local/board-uploads
+      - local/board-backups
+
     environment:
-      # The root credentials are URL-safe hex so they can be embedded here.
       MC_HOST_local: http://${MINIO_ROOT_USER}:${MINIO_ROOT_PASSWORD}@minio:9000
+
     depends_on:
       minio:
         condition: service_healthy
+
     networks:
       - scribbles
 
-  # Continuous SQLite replication to the board-backups bucket.
+  # Continuous SQLite replication to Silo.
   litestream:
     image: litestream/litestream:0.3
     container_name: scribbles-board-litestream
     restart: unless-stopped
-    command: ["replicate", "-config", "/etc/litestream.yml"]
+
+    command:
+      - replicate
+      - -config
+      - /etc/litestream.yml
+
     depends_on:
       board:
         condition: service_healthy
       minio-init:
         condition: service_completed_successfully
+
     environment:
       AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+
     volumes:
       - board-data:/data
       - ./litestream.yml:/etc/litestream.yml:ro
+
     networks:
       - scribbles
 
@@ -135,5 +174,6 @@ volumes:
 networks:
   scribbles:
     driver: bridge
+
   monitoring:
     external: true
