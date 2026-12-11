@@ -589,6 +589,7 @@ func (s *Server) handleManifest(w http.ResponseWriter, r *http.Request) {
 		"background_color": "#0D0B1A",
 		"theme_color":      "#E5374B",
 		"icons": []map[string]string{
+			{"src": "/static/muscovy.png", "sizes": "1254x1254", "type": "image/png", "purpose": "any"},
 			{"src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
 		},
 	})
