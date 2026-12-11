@@ -1,0 +1,87 @@
+package github
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"regexp"
+	"time"
+)
+
+// repoNameRE guards the owner/repo path segment before it is interpolated into
+// a GitHub API URL. Repository names on GitHub are limited to these characters.
+var repoNameRE = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+
+// Commit is a recent commit shown in the project GitHub panel.
+type Commit struct {
+	SHA     string `json:"sha"`
+	Message string `json:"message"`
+	Author  string `json:"author"`
+	Date    string `json:"date"`
+	HTMLURL string `json:"html_url"`
+}
+
+// Issue is an open issue or pull request. IsPull distinguishes the two so the
+// panel can show them separately.
+type Issue struct {
+	Number    int    `json:"number"`
+	Title     string `json:"title"`
+	HTMLURL   string `json:"html_url"`
+	Author    string `json:"author"`
+	Comments  int    `json:"comments"`
+	UpdatedAt string `json:"updated_at"`
+	IsPull    bool   `json:"is_pull"`
+}
+
+// Activity is the read-only snapshot shown on the board and project settings.
+type Activity struct {
+	Repo      Repo     `json:"repo"`
+	Commits   []Commit `json:"commits"`
+	Issues    []Issue  `json:"issues"`
+	Pulls     []Issue  `json:"pulls"`
+	FetchedAt string   `json:"fetched_at"`
+	// Error carries a non-fatal message when only part of the snapshot could be
+	// loaded (for example commits failed while repository details succeeded).
+	Error string `json:"error,omitempty"`
+}
+
+// getJSON performs an authenticated GitHub GET and decodes the JSON response.
+func (c *Client) getJSON(ctx context.Context, path string, out any) error {
+	u := c.baseURL + path
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("User-Agent", "moscovy-board")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("github request: %w", err)
+	}
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	resp.Body.Close()
+	if readErr != nil {
+		return readErr
+	}
+	if resp.StatusCode != http.StatusOK {
+		msg := string(body)
+		if len(msg) > 300 {
+			msg = msg[:300]
+		}
+		return fmt.Errorf("github API returned %d: %s", resp.StatusCode, msg)
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return fmt.Errorf("decode github response: %w", err)
+	}
+	return nil
+}
+
+// activityFetchedAt parses the stored timestamp for cache checks.
+func parseFetchedAt(v string) time.Time {
+	t, _ := time.Parse(time.RFC3339, v)
+	return t
+}
