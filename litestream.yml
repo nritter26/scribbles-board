@@ -1,4 +1,4 @@
-# Litestream replication of the board SQLite database to Garage.
+# Litestream replication of the board SQLite database to Silo MinIO.
 # Credentials come from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY in compose.
 dbs:
   - path: /data/board.db
@@ -6,11 +6,9 @@ dbs:
       - type: s3
         bucket: board-backups
         path: board.db
-        endpoint: http://garage:3900
-        region: garage
+        endpoint: http://minio:9000
+        region: us-east-1
         force-path-style: true
-        # Garage does not apply content-encoding; required for compatibility.
-        sign-accept-encoding: false
         sync-interval: 10s
         snapshot-interval: 24h
         retention: 168h
