@@ -13,6 +13,19 @@ import (
 	"moscovy/internal/store"
 )
 
+func TestStaticAssetsAreEmbedded(t *testing.T) {
+	for _, name := range []string{
+		"static/muscovy.png",
+		"static/fonts/JetBrainsMonoNerdFont-Regular.ttf",
+		"static/fonts/JetBrainsMonoNerdFont-Bold.ttf",
+		"static/fonts/JetBrainsMonoNerdFont-Italic.ttf",
+	} {
+		if _, err := assets.ReadFile(name); err != nil {
+			t.Errorf("%s is not embedded: %v", name, err)
+		}
+	}
+}
+
 func TestProjectTemplatesRenderGitHubAndLinks(t *testing.T) {
 	s, err := New(config.Config{
 		DBPath:  filepath.Join(t.TempDir(), "board.db"),

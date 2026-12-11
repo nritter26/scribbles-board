@@ -24,7 +24,7 @@ import (
 	"moscovy/internal/store"
 )
 
-//go:embed templates/*.html templates/pages/*.html static/*
+//go:embed templates/*.html templates/pages/*.html static/* static/fonts/*
 var assets embed.FS
 
 // Server is the application.
