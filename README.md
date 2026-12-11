@@ -224,10 +224,19 @@ development. The JSON API is enabled only when `BOARD_API_TOKEN` is set.
 ### GitHub token
 
 Create a **fine-grained personal access token** with read-only access to
-repository metadata (and access to the repos you want to see). Leave
-`GITHUB_TOKEN=` blank in `.env` until then; the app still works and the project
-settings page explains that the repo picker is disabled. The token is only read
-by the Go backend and is never sent to the browser.
+repository metadata (and access to the repos you want to see). For the full
+activity panel grant **Metadata: read**, **Contents: read** (recent commits),
+**Issues: read** and **Pull requests: read**. Leave `GITHUB_TOKEN=` blank in
+`.env` until then; the app still works, the project settings page explains that
+the repo picker is disabled, and the board simply omits the GitHub panel. The
+token is only read by the Go backend and is never sent to the browser.
+
+Linking a repo and opening the project loads a snapshot of that repo. The
+snapshot is cached in memory and SQLite for 10 minutes, so navigating between
+the board and settings does not re-hit GitHub. Use the **Refresh** button in
+the panel (or settings) to force a new fetch. If GitHub is unreachable, the last
+cached snapshot is shown with the error attached; if only one part fails (for
+example the commits call), the rest of the panel still renders.
 
 ---
 
