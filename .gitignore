@@ -8,3 +8,5 @@ tmp/
 .DS_Store
 *.swp
 *.kate-swp
+
+scribs
