@@ -334,6 +334,28 @@ img.brand-mark {
 .panel > h2, .panel > h3 { margin-bottom: 0.7rem; }
 .wide-dialog { width: min(780px, 94vw); }
 
+/* ---------- GitHub activity ---------- */
+.github-panel .gh-stats { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.2rem 0 0.8rem; }
+.gh-stat {
+  font-size: 0.74rem; color: var(--muted);
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 999px; padding: 0.12rem 0.55rem;
+}
+.gh-stat strong { color: var(--text); font-weight: 700; }
+.gh-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.gh-col { min-width: 0; }
+.gh-col h3 { margin-bottom: 0.35rem; }
+.gh-list { list-style: none; margin: 0 0 0.8rem; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.gh-list li a { display: flex; flex-direction: column; gap: 0.08rem; padding: 0.32rem 0.45rem; border-radius: 6px; }
+.gh-list li a:hover { background: var(--surface2); color: var(--text); }
+.gh-list li.muted { padding: 0.32rem 0.45rem; font-size: 0.8rem; }
+.gh-item-title { font-size: 0.82rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gh-meta { font-size: 0.7rem; color: var(--muted); }
+.gh-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.5rem; padding-top: 0.7rem; border-top: 1px solid var(--border); }
+.gh-actions .muted.small { margin-left: auto; }
+@media (max-width: 900px) { .gh-grid { grid-template-columns: 1fr; } }
+
+
 /* ---------- dashboard ---------- */
 .dash-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .dash-grid .wide { grid-column: 1 / -1; }
