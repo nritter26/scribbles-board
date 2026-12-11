@@ -46,7 +46,7 @@ services:
       WORKER_TOKEN: ${WORKER_TOKEN:-}
 
       # Webhook listener inside the container.
-      HOOK_LISTEN: ${HOOK_LISTEN:-:8182}
+      HOOK_LISTEN: ${HOOK_LISTEN:-:8181}
       HOOK_SECRET: ${HOOK_SECRET:-}
 
       BOARD_PROMETHEUS_URL: ${BOARD_PROMETHEUS_URL:-http://192.168.1.121:9090}
@@ -66,7 +66,7 @@ services:
       - "8182:8080"
 
       # Webhook listener.
-      - "8183:8182"
+      - "8183:8181"
 
     volumes:
       - board-data:/data
