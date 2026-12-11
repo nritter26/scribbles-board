@@ -1,0 +1,56 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div>
+    <div class="crumbs"><a href="/">Projects</a> / <span>Operations</span></div>
+    <h1>Notifications</h1>
+    <p class="muted">Messages received from the subscribed ntfy topic. Publishing and subscribing are configured in <a href="/settings#notifications">Settings</a>.</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn ghost" href="/settings#notifications">Configure</a>
+    {{if .Messages}}
+    <form method="post" action="/notifications/clear" onsubmit="return confirm('Clear every received notification?')">
+      <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+      <button class="btn ghost small" type="submit">Clear all</button>
+    </form>
+    {{end}}
+  </div>
+</div>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Subscription</h2>
+    <span class="pill">{{if .Enabled}}subscribed{{else}}off{{end}}</span>
+  </div>
+  <div class="op-status-grid">
+    <div class="op-stat"><span class="op-stat-label">Server</span><code>{{if .ServerURL}}{{.ServerURL}}{{else}}not set{{end}}</code></div>
+    <div class="op-stat"><span class="op-stat-label">Topic</span><code>{{if .Topic}}{{.Topic}}{{else}}not set{{end}}</code></div>
+    <div class="op-stat"><span class="op-stat-label">Receive</span><span>{{if .Enabled}}polling every 30s{{else}}disabled in settings{{end}}</span></div>
+  </div>
+  {{if .LastError}}<div class="flash error">{{.LastError}}</div>{{end}}
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>Received</h2><span class="pill">{{len .Messages}}</span></div>
+  {{if .Messages}}
+  <div class="notify-list">
+    {{range .Messages}}
+    <article class="notify-item">
+      <div class="notify-item-head">
+        <strong>{{if .Title}}{{.Title}}{{else}}{{.Topic}}{{end}}</strong>
+        <span class="muted small">{{relTime .ReceivedAt}}</span>
+      </div>
+      <p>{{.Message}}</p>
+      <div class="notify-item-meta">
+        <code>{{.Topic}}</code>
+        {{if .Tags}}<span class="badge">{{.Tags}}</span>{{end}}
+      </div>
+    </article>
+    {{end}}
+  </div>
+  {{else}}
+  <p class="muted">Nothing received yet. Enable subscription in settings and publish a test message to the topic.</p>
+  {{end}}
+</section>
+{{end}}
+{{end}}

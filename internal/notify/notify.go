@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -59,6 +60,7 @@ type Settings struct {
 	TelegramToken   string
 	TelegramChatID  string
 	TelegramEvents  []string
+	NtfySubscribe   bool
 }
 
 // Load reads the notification settings, falling back to the supplied defaults
@@ -86,6 +88,7 @@ func Load(ctx context.Context, store Loader, envNtfyURL, envNtfyTopic, envToken,
 		TelegramToken:   get(KeyTelegramToken, envToken),
 		TelegramChatID:  get(KeyTelegramChatID, envChatID),
 		TelegramEvents:  splitList(get(KeyTelegramEvents, defaultTelegramEvents)),
+		NtfySubscribe:   get(KeyNtfySubscribe, "0") == "1",
 	}
 	return s
 }
@@ -288,4 +291,64 @@ func MaskSecret(v string) string {
 		return "••••"
 	}
 	return v[:4] + "…" + v[len(v)-4:]
+}
+
+// ntfy subscription. Polling the JSON endpoint is the supported way to read a
+// topic without a long-lived stream; the board polls on a timer.
+
+// KeyNtfySubscribe enables receiving messages from the configured topic.
+const KeyNtfySubscribe = "notify_ntfy_subscribe"
+
+// Message is one ntfy publication.
+type Message struct {
+	ID       string   `json:"id"`
+	Time     int64    `json:"time"`
+	Event    string   `json:"event"`
+	Topic    string   `json:"topic"`
+	Title    string   `json:"title"`
+	Message  string   `json:"message"`
+	Tags     []string `json:"tags"`
+	Priority int      `json:"priority"`
+}
+
+// Subscribe polls the configured ntfy topic. since accepts a duration such as
+// "10m" or "all"; an empty value reads everything still cached by the server.
+func (n *Notifier) Subscribe(ctx context.Context, since string) ([]Message, error) {
+	s := n.Settings(ctx)
+	if !s.NtfyReady() {
+		return nil, fmt.Errorf("set the ntfy server URL and topic first")
+	}
+	target := strings.TrimRight(s.NtfyURL, "/") + "/" + url.PathEscape(s.NtfyTopic) + "/json?poll=1"
+	if strings.TrimSpace(since) != "" {
+		target += "&since=" + url.QueryEscape(since)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := n.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("ntfy answered %d", resp.StatusCode)
+	}
+	dec := json.NewDecoder(resp.Body)
+	var out []Message
+	for {
+		var msg Message
+		if err := dec.Decode(&msg); err != nil {
+			if err == io.EOF {
+				break
+			}
+			return out, err
+		}
+		if msg.Event == "" || msg.Event == "message" {
+			if msg.ID != "" {
+				out = append(out, msg)
+			}
+		}
+	}
+	return out, nil
 }

@@ -794,3 +794,8 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(3px); 
 .notify-head h3 { margin: 0; }
 .notify-events { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0.55rem 0.7rem; display: flex; flex-direction: column; gap: 0.3rem; margin: 0; }
 .notify-events legend { color: var(--muted); font-size: 0.75rem; padding: 0 0.25rem; }
+.notify-list { display: flex; flex-direction: column; gap: 0.6rem; }
+.notify-item { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0.65rem 0.8rem; background: var(--surface2); }
+.notify-item-head { display: flex; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; }
+.notify-item p { margin: 0.35rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.notify-item-meta { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }

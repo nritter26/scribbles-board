@@ -1082,3 +1082,80 @@ func (s *Store) AdvanceSyncCursor(ctx context.Context, cursor int64) error {
 		`UPDATE sync_state SET cursor = MAX(cursor, ?), updated_at = ? WHERE id = 1`, cursor, Now())
 	return err
 }
+
+// --- notifications (ntfy subscription) -----------------------------------
+
+// Notification is one message received from an external topic.
+type Notification struct {
+	ID         string `json:"id"`
+	Source     string `json:"source"`
+	Topic      string `json:"topic"`
+	Title      string `json:"title"`
+	Message    string `json:"message"`
+	Tags       string `json:"tags"`
+	Priority   int    `json:"priority"`
+	ReceivedAt string `json:"received_at"`
+	CreatedAt  string `json:"created_at"`
+}
+
+// SaveNotification stores a received message. Duplicate ids are ignored, which
+// makes an overlapping poll safe.
+func (s *Store) SaveNotification(ctx context.Context, n Notification) error {
+	if n.ID == "" {
+		return errors.New("notification id is required")
+	}
+	if n.Source == "" {
+		n.Source = "ntfy"
+	}
+	received := n.ReceivedAt
+	if received == "" {
+		received = Now()
+	}
+	_, err := s.W.ExecContext(ctx,
+		`INSERT OR IGNORE INTO notifications(id,source,topic,title,message,tags,priority,received_at,created_at)
+		 VALUES(?,?,?,?,?,?,?,?,?)`,
+		n.ID, n.Source, n.Topic, n.Title, n.Message, n.Tags, n.Priority, received, Now())
+	return err
+}
+
+// ListNotifications returns the most recent messages first.
+func (s *Store) ListNotifications(ctx context.Context, limit int) ([]Notification, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	rows, err := s.R.QueryContext(ctx,
+		`SELECT id,source,topic,title,message,tags,priority,received_at,created_at
+		 FROM notifications ORDER BY received_at DESC LIMIT `+strconv.Itoa(limit))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Notification
+	for rows.Next() {
+		var n Notification
+		if err := rows.Scan(&n.ID, &n.Source, &n.Topic, &n.Title, &n.Message, &n.Tags,
+			&n.Priority, &n.ReceivedAt, &n.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
+// ClearNotifications removes every stored message.
+func (s *Store) ClearNotifications(ctx context.Context) error {
+	_, err := s.W.ExecContext(ctx, `DELETE FROM notifications`)
+	return err
+}
+
+// LastNotificationTime returns the newest received timestamp, used as the ntfy
+// poll cursor after a restart.
+func (s *Store) LastNotificationTime(ctx context.Context) (string, error) {
+	var ts string
+	err := s.R.QueryRowContext(ctx,
+		`SELECT COALESCE(MAX(received_at),'') FROM notifications`).Scan(&ts)
+	if err != nil {
+		return "", err
+	}
+	return ts, nil
+}

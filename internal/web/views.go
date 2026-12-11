@@ -294,6 +294,7 @@ type NotificationsView struct {
 	NtfyURL             string
 	NtfyTopic           string
 	NtfyReady           bool
+	NtfySubscribe       bool
 	TelegramEnabled     bool
 	TelegramChatID      string
 	TelegramTokenMasked string

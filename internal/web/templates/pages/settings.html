@@ -95,6 +95,7 @@
       <p class="muted small">Publish to a self-hosted ntfy server, for example the hosted instance on port 8091.</p>
       <label>Server URL <input name="ntfy_url" value="{{.Notifications.NtfyURL}}" placeholder="http://192.168.1.121:8091" autocomplete="off"></label>
       <label>Topic <input name="ntfy_topic" value="{{.Notifications.NtfyTopic}}" placeholder="mallard-ai" autocomplete="off"></label>
+      <label class="check"><input type="checkbox" name="subscribe" value="1" {{if .Notifications.NtfySubscribe}}checked{{end}}> Subscribe: receive messages published to this topic in the app</label>
       <fieldset class="notify-events">
         <legend>Notify on</legend>
         {{range .Notifications.Events}}

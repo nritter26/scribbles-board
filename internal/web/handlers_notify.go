@@ -36,6 +36,7 @@ func (s *Server) handleNotificationSettings(w http.ResponseWriter, r *http.Reque
 		set(notify.KeyNtfyTopic, topic)
 		set(notify.KeyNtfyEvents, eventsValue)
 		set(notify.KeyNtfyEnabled, boolSetting(enabled && url != "" && topic != ""))
+		set(notify.KeyNtfySubscribe, boolSetting(r.PostFormValue("subscribe") != "" && url != "" && topic != ""))
 		s.flashRedirect(w, r, "/settings", "Notifications updated")
 	case "telegram":
 		current := s.notifier.Settings(ctx).TelegramToken

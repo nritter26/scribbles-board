@@ -471,7 +471,8 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	ns := s.notifier.Settings(ctx)
 	notifView := NotificationsView{
 		NtfyEnabled: ns.NtfyEnabled, NtfyURL: ns.NtfyURL, NtfyTopic: ns.NtfyTopic,
-		NtfyReady: ns.NtfyReady(), TelegramEnabled: ns.TelegramEnabled,
+		NtfyReady: ns.NtfyReady(), NtfySubscribe: ns.NtfySubscribe,
+		TelegramEnabled: ns.TelegramEnabled,
 		TelegramChatID: ns.TelegramChatID, TelegramTokenMasked: notify.MaskSecret(ns.TelegramToken),
 		TelegramReady: ns.TelegramReady(),
 	}

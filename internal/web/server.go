@@ -323,6 +323,8 @@ func (s *Server) routes() {
 	s.ui("GET /fleet", s.handleFleet)
 	s.ui("GET /models", s.handleModels)
 	s.ui("GET /operations", s.handleOperations)
+	s.ui("GET /notifications", s.handleNotifications)
+	s.ui("POST /notifications/clear", s.handleNotificationsClear)
 	s.ui("POST /operations/request", s.handleOperationRequest)
 
 	// Project actions.
