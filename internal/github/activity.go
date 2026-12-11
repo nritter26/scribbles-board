@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -91,6 +92,48 @@ func (c *Client) repoDetails(ctx context.Context, fullName string) (Repo, error)
 		return Repo{}, err
 	}
 	return repo, nil
+}
+
+type commitPayload struct {
+	SHA     string `json:"sha"`
+	HTMLURL string `json:"html_url"`
+	Commit  struct {
+		Message string `json:"message"`
+		Author  struct {
+			Name string `json:"name"`
+			Date string `json:"date"`
+		} `json:"author"`
+	} `json:"commit"`
+	Author *struct {
+		Login string `json:"login"`
+	} `json:"author"`
+}
+
+// recentCommits returns the newest commits on the repository default branch.
+func (c *Client) recentCommits(ctx context.Context, fullName string) ([]Commit, error) {
+	if !repoNameRE.MatchString(fullName) {
+		return nil, fmt.Errorf("invalid repository %q", fullName)
+	}
+	var payload []commitPayload
+	if err := c.getJSON(ctx, "/repos/"+fullName+"/commits?per_page=10", &payload); err != nil {
+		return nil, err
+	}
+	out := make([]Commit, 0, len(payload))
+	for _, p := range payload {
+		message := strings.TrimSpace(p.Commit.Message)
+		if i := strings.IndexByte(message, '\n'); i >= 0 {
+			message = strings.TrimSpace(message[:i])
+		}
+		author := p.Commit.Author.Name
+		if p.Author != nil && p.Author.Login != "" {
+			author = p.Author.Login
+		}
+		out = append(out, Commit{
+			SHA: p.SHA, Message: message, Author: author,
+			Date: p.Commit.Author.Date, HTMLURL: p.HTMLURL,
+		})
+	}
+	return out, nil
 }
 
 // activityFetchedAt parses the stored timestamp for cache checks.
