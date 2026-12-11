@@ -1,6 +1,6 @@
-// Package storage abstracts object storage for uploads. Garage (S3) is used
-// when configured, otherwise files are kept on the local data directory so the
-// app remains runnable without external services.
+// Package storage abstracts object storage for uploads. Silo MinIO (S3) is
+// used when configured, otherwise files are kept on the local data directory so
+// the app remains runnable without external services.
 package storage
 
 import (
@@ -98,7 +98,7 @@ func (l *local) Delete(ctx context.Context, key string) error {
 	return err
 }
 
-// --- S3 / Garage ---------------------------------------------------------
+// --- S3 / Silo MinIO -----------------------------------------------------
 
 type s3Store struct {
 	client *s3.Client
