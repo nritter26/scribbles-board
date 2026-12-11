@@ -258,6 +258,8 @@ func (s *Server) routes() {
 	s.api("PATCH /api/v1/docs/{id}", s.apiDoc)
 	s.api("DELETE /api/v1/docs/{id}", s.apiDoc)
 	s.api("GET /api/v1/github/repos", s.apiGitHubRepos)
+	s.api("GET /api/v1/github/repos/{owner}/{repo}", s.apiGitHubRepo)
+	s.api("GET /api/v1/projects/{id}/github", s.apiProjectGitHub)
 	s.api("POST /api/v1/capture", s.apiCapture)
 	s.api("GET /api/v1/export", s.handleExportAPI)
 }
