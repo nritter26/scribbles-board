@@ -209,6 +209,8 @@ All settings are environment variables (see `.env.example`).
 | `S3_BUCKET` | `board-uploads` | Uploads bucket |
 | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | — | Garage key pair |
 | `GITHUB_TOKEN` | blank | Fine-grained, read-only repo metadata token |
+| `BOARD_HUB_URL` | `http://192.168.1.121:9088/hub` | External “Mallard's Hub” sidebar link |
+| `BOARD_SCRIBBLES_URL` | `http://192.168.1.121:8181/main` | External “Scribbles” sidebar link |
 | `MAX_UPLOAD_MB` | `20` | Upload size limit |
 | `NTFY_URL` / `NTFY_TOPIC` | blank | Optional due-date reminders |
 | `GARAGE_RPC_SECRET` | compose only | Garage RPC secret |
