@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"moscovy/internal/github"
 	"moscovy/internal/markdown"
 	"moscovy/internal/store"
 )
@@ -122,6 +123,10 @@ type BoardView struct {
 	Total    int
 	Done     int
 	Archived bool
+	// GitHub is the read-only repo snapshot, when the project is linked and a
+	// token is configured. GitHubError explains why it is missing.
+	GitHub      *github.Activity
+	GitHubError string
 }
 
 // ListView is the filtered list page payload.
@@ -278,6 +283,7 @@ type ProjectSettingsView struct {
 	Project          store.Project
 	States           []store.State
 	Repos            []RepoView
+	GitHub           *github.Activity
 	GitHubConfigured bool
 	GitHubError      string
 }
