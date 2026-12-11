@@ -11,6 +11,5 @@ bin
 Dockerfile
 docker-compose.yml
 litestream.yml
-garage.toml
 README.md
 task.md
