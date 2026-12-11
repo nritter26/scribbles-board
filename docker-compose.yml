@@ -162,7 +162,12 @@ services:
 
     volumes:
       - board-data:/data
-      - ./litestream.yml:/etc/litestream.yml:ro
+      - type: bind
+        source: /opt/scribbles-board/litestream.yml
+        target: /etc/litestream.yml
+        read_only: true
+        bind:
+          create_host_path: false
 
     networks:
       - scribbles
