@@ -344,3 +344,44 @@ func TestProjectBrandingLinksAndOrder(t *testing.T) {
 		t.Fatal("empty order should be rejected")
 	}
 }
+
+func TestPollingKeepsBoardOnlyJobMetadata(t *testing.T) {
+	s, closeFn := testStore(t)
+	defer closeFn()
+	ctx := context.Background()
+	p, err := s.CreateProject(ctx, "ml", "ML", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := JobCardInput{
+		ProjectID: p.ID, ScribblesJobID: 5, Title: "sweep 1/2", StateName: "Todo",
+		StateGroup: "todo", GroupID: "sweep-1", JobType: "fake", WorkerID: "worker-1",
+		Attempts: 2, Config: `{"type":"fake","steps":10}`, MLFlowRunID: "run-1",
+		GitCommit: "abc", Seed: "7",
+	}
+	if _, err := s.UpsertJobCard(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	// A poll response only carries status/config/timestamps.
+	if _, err := s.UpsertJobCard(ctx, JobCardInput{
+		ProjectID: p.ID, ScribblesJobID: 5, Title: "fake", StateName: "In Progress",
+		StateGroup: "in_progress", Config: `{"type":"fake","steps":10}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetJobByScribblesID(ctx, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.GroupID != "sweep-1" || got.JobType != "fake" || got.WorkerID != "worker-1" ||
+		got.Attempts != 2 || got.MLFlowRunID != "run-1" || got.GitCommit != "abc" || got.Seed != "7" {
+		t.Fatalf("metadata cleared by poll: %+v", got)
+	}
+	it, err := s.GetItem(ctx, got.ItemID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it.StateID == nil || *it.StateID == 0 {
+		t.Fatalf("item state = %+v", it.StateID)
+	}
+}

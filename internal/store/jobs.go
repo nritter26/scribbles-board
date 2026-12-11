@@ -246,6 +246,43 @@ func (s *Store) UpsertJobCard(ctx context.Context, in JobCardInput) (Item, error
 		return Item{}, err
 	}
 
+	// The API job response does not expose the worker, attempt, group or
+	// title that an event payload or a board submission can carry. Keep the
+	// known value instead of clearing it on every poll.
+	if in.GroupID == "" {
+		in.GroupID = existing.GroupID
+	}
+	if in.JobType == "" {
+		in.JobType = existing.JobType
+	}
+	if in.WorkerID == "" {
+		in.WorkerID = existing.WorkerID
+	}
+	if in.Accelerator == "" {
+		in.Accelerator = existing.Accelerator
+	}
+	if in.Attempts == 0 {
+		in.Attempts = existing.Attempts
+	}
+	if in.MLFlowRunID == "" {
+		in.MLFlowRunID = existing.MLFlowRunID
+	}
+	if in.GitCommit == "" {
+		in.GitCommit = existing.GitCommit
+	}
+	if in.Seed == "" {
+		in.Seed = existing.Seed
+	}
+	if in.Config == "" || in.Config == "{}" {
+		in.Config = existing.Config
+	}
+	if in.StartedAt == nil {
+		in.StartedAt = existing.StartedAt
+	}
+	if in.FinishedAt == nil {
+		in.FinishedAt = existing.FinishedAt
+	}
+
 	// Update the existing card. Move it only when the mapped column changes,
 	// and always append at the end of the target column.
 	if _, err := s.W.ExecContext(ctx,
