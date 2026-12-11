@@ -3,6 +3,7 @@ package scribbles
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
@@ -25,6 +26,10 @@ type Options struct {
 	NtfyTopic     string
 	BoardURL      string
 	Logger        *log.Logger
+
+	// Minutes before a silent worker or a stuck queued job is alerted on.
+	AlertWorkerOfflineMin int
+	AlertQueuedMin        int
 }
 
 // Processor turns Scribbles events into board rows. It is safe for concurrent
@@ -138,6 +143,7 @@ func (p *Processor) Run(ctx context.Context, interval time.Duration) {
 		interval = time.Minute
 	}
 	_ = p.SyncOnce(ctx)
+	p.checkAlerts(ctx)
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -146,6 +152,7 @@ func (p *Processor) Run(ctx context.Context, interval time.Duration) {
 			return
 		case <-ticker.C:
 			_ = p.SyncOnce(ctx)
+			p.checkAlerts(ctx)
 		}
 	}
 }
@@ -192,9 +199,6 @@ func (p *Processor) Apply(ctx context.Context, ev Event) error {
 		if err != nil {
 			return err
 		}
-		if !w.Online {
-			p.notify(ctx, "Worker offline", fmt.Sprintf("%s is offline", w.ID), "warning")
-		}
 		if ev.Job == nil {
 			p.record(ctx, ev)
 			return nil
@@ -207,8 +211,15 @@ func (p *Processor) Apply(ctx context.Context, ev Event) error {
 		column, grp, labels = "Needs attention", "in_progress", []string{"failed"}
 	}
 	labels = append(labels, "job")
+	replay := strings.HasPrefix(ev.Type, "job.backfill")
 	if job.GroupID != "" {
 		_ = p.st.EnsureGroup(ctx, job.GroupID, job.GroupName, job.ConfigSummary)
+	}
+	var parentID *int64
+	if job.GroupID != "" {
+		if id, err := p.st.EnsureGroupCard(ctx, p.opts.ProjectID, job.GroupID, job.GroupName, job.ConfigSummary); err == nil && id > 0 {
+			parentID = &id
+		}
 	}
 	item, err := p.st.UpsertJobCard(ctx, store.JobCardInput{
 		ProjectID:      p.opts.ProjectID,
@@ -227,6 +238,8 @@ func (p *Processor) Apply(ctx context.Context, ev Event) error {
 		MLFlowRunID:    job.MLFlowRunID,
 		GitCommit:      job.GitCommit,
 		Seed:           job.Seed,
+		Config:         jobConfigJSON(job),
+		ParentID:       parentID,
 		StartedAt:      stringPtr(job.StartedAt),
 		FinishedAt:     stringPtr(job.FinishedAt),
 		LastSeq:        ev.Seq,
@@ -236,6 +249,9 @@ func (p *Processor) Apply(ctx context.Context, ev Event) error {
 		return err
 	}
 	_ = item
+	if job.GroupID != "" {
+		_ = p.st.RefreshGroupCard(ctx, job.GroupID)
+	}
 
 	if terminal(job.Status) {
 		_ = p.st.SaveRunSnapshot(ctx, store.RunSnapshot{
@@ -247,12 +263,12 @@ func (p *Processor) Apply(ctx context.Context, ev Event) error {
 			Seed:            job.Seed,
 		})
 	}
-	if terminalFailure(job) {
+	if !replay && terminalFailure(job) {
 		p.notify(ctx, "Job failed",
 			fmt.Sprintf("#%d %s on %s: %s", job.ID, jobTitle(job),
 				emptyDash(job.WorkerID), failureSummary(job)), "rotating_light")
 	}
-	if groupFinished(ctx, p.st, job) {
+	if !replay && groupFinished(ctx, p.st, job) {
 		p.notify(ctx, "Group finished",
 			fmt.Sprintf("Group %s has finished", job.GroupID), "white_check_mark")
 	}
@@ -272,6 +288,131 @@ func (p *Processor) record(ctx context.Context, ev Event) {
 		jobID = ev.Job.ID
 	}
 	_, _ = p.st.RecordEvent(ctx, ev.ID, ev.Seq, jobID, ev.Type)
+}
+
+// Backfill rebuilds job cards from GET /jobs, used when the SQLite file is
+// lost or the event cursor cannot be trusted. Replayed rows skip
+// notifications so a rebuild does not page anyone.
+func (p *Processor) Backfill(ctx context.Context) error {
+	if p.client == nil {
+		return nil
+	}
+	jobs, err := p.client.Jobs(ctx, "")
+	if err != nil {
+		return err
+	}
+	for i := range jobs {
+		j := jobs[i]
+		id := fmt.Sprintf("backfill:%d:%s:%s", j.ID, strings.ToUpper(j.Status), j.UpdatedAt)
+		ev := Event{ID: id, Type: "job.backfill", At: j.UpdatedAt, Job: &j}
+		if err := p.Apply(ctx, ev); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func jobConfigJSON(j Job) string {
+	if len(j.Config) == 0 {
+		return "{}"
+	}
+	b, err := json.Marshal(j.Config)
+	if err != nil {
+		return "{}"
+	}
+	return string(b)
+}
+
+// checkAlerts sends threshold-based notifications: a worker is only reported
+// after AlertWorkerOfflineMin minutes without a heartbeat, and a queued job
+// only after AlertQueuedMin minutes with no compatible online worker. Each
+// alert is sent once per heartbeat/update marker.
+func (p *Processor) checkAlerts(ctx context.Context) {
+	if p.st == nil {
+		return
+	}
+	offlineMin := p.opts.AlertWorkerOfflineMin
+	if offlineMin <= 0 {
+		offlineMin = 10
+	}
+	queuedMin := p.opts.AlertQueuedMin
+	if queuedMin <= 0 {
+		queuedMin = 15
+	}
+	workers, _ := p.st.ListWorkers(ctx)
+	online, vramOnline := 0, false
+	for _, w := range workers {
+		if !w.Online {
+			continue
+		}
+		online++
+		if w.FreeVRAMMB > 0 {
+			vramOnline = true
+		}
+	}
+	for _, w := range workers {
+		if w.Online {
+			continue
+		}
+		marker := w.UpdatedAt
+		if w.LastHeartbeat != nil {
+			marker = *w.LastHeartbeat
+		}
+		seen, _ := p.st.GetSetting(ctx, "alert_offline_"+w.ID, "")
+		if seen == marker {
+			continue
+		}
+		hb := w.UpdatedAt
+		if w.LastHeartbeat != nil {
+			hb = *w.LastHeartbeat
+		}
+		at, err := time.Parse(time.RFC3339, hb)
+		if err != nil || time.Since(at).Minutes() < float64(offlineMin) {
+			continue
+		}
+		p.notify(ctx, "Worker offline",
+			fmt.Sprintf("%s has been offline for more than %d minutes", w.ID, offlineMin), "warning")
+		cardKey := "card_offline_" + w.ID
+		if cardSeen, _ := p.st.GetSetting(ctx, cardKey, ""); cardSeen != marker {
+			if it, err := p.st.CreateItem(ctx, store.ItemInput{
+				ProjectID: &p.opts.ProjectID,
+				Title:     "Worker " + w.ID + " is offline",
+				Body:      fmt.Sprintf("Last heartbeat: %s.\n\nCreated automatically by the fleet monitor.", hb),
+			}); err == nil {
+				if l, err := p.st.CreateLabel(ctx, "fleet", "#E5A23B"); err == nil {
+					_ = p.st.SetItemLabels(ctx, it.ID, []int64{l.ID})
+				}
+				_ = p.st.SetSetting(ctx, cardKey, marker)
+			}
+		}
+		_ = p.st.SetSetting(ctx, "alert_offline_"+w.ID, marker)
+	}
+	queued, _ := p.st.ListJobs(ctx, store.JobFilter{Status: "QUEUED", Limit: 500})
+	for _, row := range queued {
+		marker := row.Job.UpdatedAt
+		seen, _ := p.st.GetSetting(ctx, fmt.Sprintf("alert_queued_%d", row.Job.ScribblesJobID), "")
+		if seen == marker {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339, marker)
+		if err != nil || time.Since(at).Minutes() < float64(queuedMin) {
+			continue
+		}
+		reason := ""
+		switch {
+		case online == 0:
+			reason = "no worker is online"
+		case row.Job.Accelerator != "" && !vramOnline:
+			reason = fmt.Sprintf("it needs %s, but no online worker reports free VRAM", row.Job.Accelerator)
+		}
+		if reason == "" {
+			continue
+		}
+		p.notify(ctx, "Job stuck in QUEUED",
+			fmt.Sprintf("#%d %s has been queued for more than %d minutes: %s",
+				row.Job.ScribblesJobID, row.Title, queuedMin, reason), "hourglass")
+		_ = p.st.SetSetting(ctx, fmt.Sprintf("alert_queued_%d", row.Job.ScribblesJobID), marker)
+	}
 }
 
 func jobTitle(j Job) string {

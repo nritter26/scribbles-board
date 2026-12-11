@@ -17,7 +17,7 @@
   </div>
   <div class="head-actions">
     <button class="btn" data-open-edit>✎ Edit</button>
-    {{if not .Item.CompletedAt}}
+    {{if and (not .Item.CompletedAt) (not .Item.Job)}}
     <form method="post" action="/items/{{.Item.ID}}/complete" class="inline"><button class="btn ghost">✓ Complete</button></form>
     {{end}}
     <form method="post" action="/items/{{.Item.ID}}/delete" class="inline" onsubmit="return confirm('Move this item to trash?')">
@@ -91,6 +91,18 @@
         {{if .JobLinks.Loki}}<a class="btn ghost small" href="{{.JobLinks.Loki}}" target="_blank" rel="noopener">Loki logs ↗</a>{{end}}
         {{if .JobLinks.Workers}}<a class="btn ghost small" href="{{.JobLinks.Workers}}" target="_blank" rel="noopener">Worker ↗</a>{{end}}
       </div>
+      <details class="job-duplicate">
+        <summary>Duplicate with edited config</summary>
+        <form method="post" action="/jobs/submit" class="stack">
+          <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+          <input type="hidden" name="template" value="{{.Item.Job.JobType}}">
+          <label>Title <input name="title" value="{{.Item.Title}} (copy)" autocomplete="off"></label>
+          <label>Config (JSON)
+            <textarea name="config" rows="4" spellcheck="false">{{.Item.Job.Config}}</textarea>
+          </label>
+          <button class="btn primary small" type="submit">Submit duplicate</button>
+        </form>
+      </details>
       {{if .AIEnabled}}
       <div class="job-actions">
         <form method="post" action="/items/{{.Item.ID}}/job/writeup" class="inline">
@@ -108,6 +120,26 @@
         {{end}}
       </div>
       {{end}}
+    </section>
+    {{end}}
+
+    {{if .Group}}
+    <section class="panel">
+      <h3>Sweep group</h3>
+      <dl class="meta-list">
+        <dt>Group</dt><dd><code>{{.Group.GroupID}}</code></dd>
+        {{if .GroupDoc}}<dt>Notes</dt><dd><a href="/docs/{{.GroupDoc.ID}}">{{.GroupDoc.Title}}</a></dd>{{end}}
+      </dl>
+      <form method="post" action="/items/{{.Item.ID}}/group-doc" class="stack">
+        <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+        <label>Write-up doc
+          <select name="notes_doc_id">
+            <option value="">None</option>
+            {{range .Docs}}<option value="{{.ID}}" {{if $.Data.GroupDoc}}{{if eq $.Data.GroupDoc.ID .ID}}selected{{end}}{{end}}>{{.Title}}</option>{{end}}
+          </select>
+        </label>
+        <button class="btn small ghost" type="submit">Save notes doc</button>
+      </form>
     </section>
     {{end}}
 
@@ -142,7 +174,9 @@
     </label>
     <div class="preview prose" id="item-preview"><p class="muted small">Preview renders here.</p></div>
     <div class="form-row">
-      {{if .States}}
+      {{if .Item.Job}}
+      <p class="muted small">State, worker and run fields follow the Scribbles scheduler.</p>
+      {{else if .States}}
       <label>State
         <select name="state_id">
           {{range .States}}<option value="{{.ID}}" {{if eq (deref $.Data.Item.StateID) .ID}}selected{{end}}>{{.Name}}</option>{{end}}
@@ -160,6 +194,7 @@
       </label>
       <label>Due date <input type="date" name="due_date" value="{{derefStr .Item.DueDate}}"></label>
     </div>
+    {{if not .Item.Job}}
     <div class="form-row">
       <label>Parent task
         <select name="parent_id">
@@ -168,6 +203,7 @@
         </select>
       </label>
     </div>
+    {{end}}
     {{if .Labels}}
     <fieldset class="labels-picker">
       <legend>Labels</legend>

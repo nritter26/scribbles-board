@@ -54,6 +54,12 @@
     <div class="form-row">
       <label>MLflow URL <input name="mlflow_url" type="url" placeholder="http://mlflow/#/models/…" autocomplete="off"></label>
       <label>Artifact URI <input name="artifact_uri" placeholder="s3://models/mnist/v1" autocomplete="off"></label>
+      <label>Notes doc
+        <select name="notes_doc_id">
+          <option value="">None</option>
+          {{range .Docs}}<option value="{{.ID}}">{{.Title}}</option>{{end}}
+        </select>
+      </label>
     </div>
     <div class="dialog-actions"><button class="btn primary small" type="submit">Save version</button></div>
   </form>

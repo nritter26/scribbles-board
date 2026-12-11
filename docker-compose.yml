@@ -41,6 +41,8 @@ services:
       BOARD_LINK_GRAFANA: ${BOARD_LINK_GRAFANA:-}
       BOARD_LINK_LOKI: ${BOARD_LINK_LOKI:-}
       BOARD_LINK_WORKERS: ${BOARD_LINK_WORKERS:-}
+      ALERT_WORKER_OFFLINE_MINUTES: ${ALERT_WORKER_OFFLINE_MINUTES:-10}
+      ALERT_QUEUED_MINUTES: ${ALERT_QUEUED_MINUTES:-15}
     ports:
       - "8080:8080"
       # Webhook listener. Keep it LAN-only and let only the Scribbles API
@@ -59,6 +61,10 @@ services:
       start_period: 20s
     networks:
       - scribbles
+      # Prometheus scrapes /metrics over the shared monitoring network. The
+      # network is expected to exist on the Docker host; remove this entry
+      # when the board is not part of that stack.
+      - monitoring
 
   garage:
     image: dxflrs/garage:v2.6.0
@@ -136,3 +142,5 @@ volumes:
 networks:
   scribbles:
     driver: bridge
+  monitoring:
+    external: true

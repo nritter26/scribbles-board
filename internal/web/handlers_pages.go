@@ -82,15 +82,48 @@ func (s *Server) handleBoard(w http.ResponseWriter, r *http.Request) {
 	items, _ := s.store.ListItemsByProject(ctx, p.ID)
 	labels, _ := s.store.ListLabels(ctx)
 
+	// Group cards own their job cards, which are collapsed under the group.
+	groupItems := map[int64]bool{}
+	for _, it := range items {
+		if it.Kind == "group" {
+			groupItems[it.ID] = true
+		}
+	}
+	type groupStat struct{ total, done, failed int }
+	stats := map[int64]*groupStat{}
+	for _, it := range items {
+		if it.ParentID == nil || !groupItems[*it.ParentID] {
+			continue
+		}
+		st := stats[*it.ParentID]
+		if st == nil {
+			st = &groupStat{}
+			stats[*it.ParentID] = st
+		}
+		st.total++
+		if it.CompletedAt != nil {
+			st.done++
+		}
+		if it.Job != nil && it.Job.LastStatus == "FAILED" && !it.Job.RetryScheduled {
+			st.failed++
+		}
+	}
 	byState := map[int64][]ItemView{}
 	total, done := 0, 0
 	for _, it := range items {
+		if it.ParentID != nil && groupItems[*it.ParentID] {
+			continue
+		}
 		total++
 		if it.CompletedAt != nil {
 			done++
 		}
 		if it.StateID != nil {
-			byState[*it.StateID] = append(byState[*it.StateID], s.itemView(it))
+			v := s.itemView(it)
+			if st := stats[it.ID]; st != nil {
+				v.GroupTotal, v.GroupDone, v.GroupFailed = st.total, st.done, st.failed
+			}
+			byState[*it.StateID] = append(byState[*it.StateID], v)
 		}
 	}
 	var cols []BoardColumn
@@ -208,9 +241,24 @@ func (s *Server) handleItemPage(w http.ResponseWriter, r *http.Request) {
 	if it.ProjectID != nil {
 		ret = "/projects/" + it.ProjectKey
 	}
+	var group *store.Group
+	var groupDoc *store.Doc
+	var allDocs []store.Doc
+	if it.Kind == "group" {
+		if g, err := s.store.GetGroupByItem(ctx, id); err == nil {
+			group = &g
+			if g.NotesDocID != nil {
+				if d, err := s.store.GetDoc(ctx, *g.NotesDocID); err == nil {
+					groupDoc = &d
+				}
+			}
+			allDocs, _ = s.store.ListDocs(ctx, nil, true)
+		}
+	}
 	s.render(w, r, "item", view.Key, ItemPageView{
 		Item: view, States: states, Labels: labels, Comments: cvs,
 		JobLinks: s.jobPanelData(it), AIEnabled: s.cfg.AI(),
+		Group: group, GroupDoc: groupDoc, Docs: allDocs,
 		Backlinks: s.backlinks(ctx, "item", id), Children: children, Parent: parent,
 		Project: project, ReturnTo: ret, AllItems: parentOptions,
 	})

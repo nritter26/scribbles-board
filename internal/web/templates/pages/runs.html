@@ -32,6 +32,15 @@
       {{range $s := jobStatuses}}<option value="{{$s}}" {{if eq $.Data.Status $s}}selected{{end}}>{{$s}}</option>{{end}}
     </select>
   </label>
+  <label class="inline-label">Sort
+    <select name="sort">
+      <option value="recent" {{if eq $.Data.Sort "recent"}}selected{{end}}>Most recent</option>
+      <option value="job" {{if eq $.Data.Sort "job"}}selected{{end}}>Job number</option>
+      <option value="status" {{if eq $.Data.Sort "status"}}selected{{end}}>Status</option>
+      <option value="worker" {{if eq $.Data.Sort "worker"}}selected{{end}}>Worker</option>
+      <option value="duration" {{if eq $.Data.Sort "duration"}}selected{{end}}>Duration</option>
+    </select>
+  </label>
   <button class="btn small ghost" type="submit">Filter</button>
   <a class="btn small ghost" href="/runs">Reset</a>
 </form>
@@ -47,8 +56,28 @@
     <label>Config (JSON)
       <textarea name="config" rows="5" spellcheck="false" placeholder='{"epochs": 5, "seed": 42}'></textarea>
     </label>
+    <label>Tags <input name="tags" placeholder="nightly, cuda" autocomplete="off"></label>
     <label class="check"><input type="checkbox" name="save_template" value="1"> Save this config as a template</label>
     <div class="dialog-actions"><button class="btn primary small" type="submit">Submit job</button></div>
+  </form>
+</details>
+
+<details class="panel submit-panel">
+  <summary>Launch a sweep from a parameter grid</summary>
+  <form method="post" action="/jobs/sweep" class="stack">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <div class="form-row">
+      <label>Job type <input name="type" placeholder="mnist_mlp" required autocomplete="off"></label>
+      <label>Group name <input name="group_name" placeholder="mnist seeds" autocomplete="off"></label>
+      <label>Title prefix <input name="title" placeholder="mnist sweep" autocomplete="off"></label>
+    </div>
+    <label>Base config (JSON)
+      <textarea name="config" rows="4" spellcheck="false" placeholder='{"epochs": 5}'></textarea>
+    </label>
+    <label>Parameter grid (JSON; values are arrays)
+      <textarea name="grid" rows="4" spellcheck="false" placeholder='{"seed": [1, 2, 3], "lr": [0.1, 0.01]}'></textarea>
+    </label>
+    <div class="dialog-actions"><button class="btn primary small" type="submit">Launch sweep</button></div>
   </form>
 </details>
 
@@ -56,7 +85,7 @@
 <div class="table-wrap">
 <table class="data-table runs-table">
   <thead>
-    <tr><th>Job</th><th>Type</th><th>Status</th><th>Worker</th><th>Duration</th><th>Final metric</th><th>Group</th></tr>
+    <tr><th>Job</th><th>Type</th><th>Status</th><th>Worker</th><th>Duration</th><th>Final metric</th><th>Group</th><th></th></tr>
   </thead>
   <tbody>
   {{range .Runs}}
@@ -68,6 +97,7 @@
     <td>{{.DurationLabel}}</td>
     <td>{{.PrimaryMetric}}</td>
     <td>{{if .Job.GroupID}}<code>{{.Job.GroupID}}</code>{{else}}—{{end}}</td>
+    <td><a class="btn small ghost" href="/compare?ids={{.Job.ScribblesJobID}}">⇄</a></td>
   </tr>
   {{end}}
   </tbody>

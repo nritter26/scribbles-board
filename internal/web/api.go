@@ -314,6 +314,10 @@ func (s *Server) apiItemMove(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusNotFound, "item not found")
 		return
 	}
+	if it.Job != nil {
+		apiError(w, http.StatusConflict, "job cards follow the scheduler")
+		return
+	}
 	var req struct {
 		StateID  int64   `json:"state_id"`
 		Position float64 `json:"position"`

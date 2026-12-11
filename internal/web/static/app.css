@@ -738,3 +738,12 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(3px); 
 
 .job-panel .meta-list dd { word-break: break-word; }
 .job-links, .job-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.7rem; }
+
+.job-card-links { display: flex; flex-wrap: wrap; gap: 0.55rem; margin: 0.15rem 0 0.35rem; font-size: 0.68rem; }
+.job-card-links a { color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
+.job-card-links a:hover { color: var(--accent2); }
+.group-summary { font-size: 0.7rem; color: var(--muted); margin: 0.15rem 0 0.35rem; }
+.danger-text { color: #ff8f96; }
+.job-duplicate { margin-top: 0.7rem; }
+.job-duplicate > summary { cursor: pointer; font-size: 0.75rem; color: var(--muted); }
+.job-duplicate[open] > summary { margin-bottom: 0.6rem; }

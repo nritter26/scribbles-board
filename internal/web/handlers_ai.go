@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"scribbles/internal/scribbles"
 	"scribbles/internal/store"
@@ -36,12 +37,25 @@ func (s *Server) handleRuns(w http.ResponseWriter, r *http.Request) {
 		Limit:    200,
 	}
 	runs, _ := s.store.ListJobs(ctx, f)
+	sortKey := strings.TrimSpace(q.Get("sort"))
+	switch sortKey {
+	case "job":
+		sort.SliceStable(runs, func(i, j int) bool { return runs[i].Job.ScribblesJobID < runs[j].Job.ScribblesJobID })
+	case "status":
+		sort.SliceStable(runs, func(i, j int) bool { return runs[i].Job.LastStatus < runs[j].Job.LastStatus })
+	case "worker":
+		sort.SliceStable(runs, func(i, j int) bool { return runs[i].Job.WorkerID < runs[j].Job.WorkerID })
+	case "duration":
+		sort.SliceStable(runs, func(i, j int) bool { return runDuration(runs[i]) > runDuration(runs[j]) })
+	default:
+		sortKey = "recent"
+	}
 	groups, _ := s.store.ListGroups(ctx)
 	workers, _ := s.store.ListWorkers(ctx)
 	s.render(w, r, "runs", "Runs", RunsView{
 		Runs: runs, Groups: groups, Workers: workers,
 		MetricKeys: store.ListRunMetrics(runs),
-		GroupID:    f.GroupID, WorkerID: f.WorkerID, Status: f.Status,
+		GroupID:    f.GroupID, WorkerID: f.WorkerID, Status: f.Status, Sort: sortKey,
 		AIEnabled: s.cfg.AI(),
 	})
 }
@@ -107,6 +121,20 @@ func (s *Server) handleCompare(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func runDuration(r store.JobRow) float64 {
+	if r.Snapshot != nil {
+		return r.Snapshot.DurationSeconds
+	}
+	if r.Job.StartedAt != nil && r.Job.FinishedAt != nil {
+		start, err1 := time.Parse(time.RFC3339, *r.Job.StartedAt)
+		end, err2 := time.Parse(time.RFC3339, *r.Job.FinishedAt)
+		if err1 == nil && err2 == nil {
+			return end.Sub(start).Seconds()
+		}
+	}
+	return 0
+}
+
 func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 	if !s.aiReady(w, r) {
 		return
@@ -135,8 +163,9 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	models, _ := s.store.ListModels(ctx)
 	runs, _ := s.store.ListJobs(ctx, store.JobFilter{Limit: 100})
+	docs, _ := s.store.ListDocs(ctx, nil, true)
 	s.render(w, r, "models", "Models", ModelsView{
-		Models: models, Runs: runs, AIEnabled: s.cfg.AI(),
+		Models: models, Runs: runs, Docs: docs, AIEnabled: s.cfg.AI(),
 	})
 }
 
@@ -152,11 +181,8 @@ func (s *Server) handleModelCreate(w http.ResponseWriter, r *http.Request) {
 		MLFlowURL:   strings.TrimSpace(r.PostFormValue("mlflow_url")),
 		ArtifactURI: strings.TrimSpace(r.PostFormValue("artifact_uri")),
 	}
-	if v := strings.TrimSpace(r.PostFormValue("source_job_id")); v != "" {
-		if id, err := strconv.ParseInt(v, 10, 64); err == nil {
-			m.SourceJobID = &id
-		}
-	}
+	m.SourceJobID = formInt64(r, "source_job_id")
+	m.NotesDocID = formInt64(r, "notes_doc_id")
 	if _, err := s.store.CreateModel(ctx, m); err != nil {
 		s.errorRedirect(w, r, target, err)
 		return
@@ -240,6 +266,9 @@ func (s *Server) handleJobSubmit(w http.ResponseWriter, r *http.Request) {
 	if title != "" {
 		payload["title"] = title
 	}
+	if tags := splitTags(r.PostFormValue("tags")); len(tags) > 0 {
+		payload["tags"] = tags
+	}
 	job, err := s.scrib.Submit(ctx, payload)
 	if err != nil {
 		s.errorRedirect(w, r, target, err)
@@ -253,6 +282,156 @@ func (s *Server) handleJobSubmit(w http.ResponseWriter, r *http.Request) {
 		msg += " as job #" + strconv.FormatInt(job.ID, 10)
 	}
 	s.flashRedirect(w, r, target, msg)
+}
+
+// expandSweep builds the cartesian product of a parameter grid, capped at 50
+// combinations so one form cannot submit thousands of jobs.
+func expandSweep(base map[string]any, grid map[string][]any) ([]map[string]any, []string, error) {
+	keys := make([]string, 0, len(grid))
+	for k, vals := range grid {
+		if len(vals) == 0 {
+			return nil, nil, fmt.Errorf("grid parameter %q has no values", k)
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	start := map[string]any{}
+	for k, v := range base {
+		start[k] = v
+	}
+	combos := []map[string]any{}
+	var build func(i int, cur map[string]any)
+	build = func(i int, cur map[string]any) {
+		if len(combos) >= 50 {
+			return
+		}
+		if i == len(keys) {
+			combos = append(combos, cur)
+			return
+		}
+		for _, v := range grid[keys[i]] {
+			next := map[string]any{}
+			for k, val := range cur {
+				next[k] = val
+			}
+			next[keys[i]] = v
+			build(i+1, next)
+		}
+	}
+	build(0, start)
+	if len(combos) == 0 {
+		combos = []map[string]any{start}
+	}
+	return combos, keys, nil
+}
+
+func splitTags(raw string) []string {
+	var out []string
+	for _, part := range strings.Split(raw, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
+// handleJobSweep expands a parameter grid into one job per combination and
+// submits them under a single group, which becomes one board card.
+func (s *Server) handleJobSweep(w http.ResponseWriter, r *http.Request) {
+	if !s.aiReady(w, r) {
+		return
+	}
+	ctx := r.Context()
+	target := "/runs"
+	jobType := strings.TrimSpace(r.PostFormValue("type"))
+	if jobType == "" {
+		s.errorRedirect(w, r, target, errors.New("job type is required"))
+		return
+	}
+	var base map[string]any
+	if raw := strings.TrimSpace(r.PostFormValue("config")); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &base); err != nil {
+			s.errorRedirect(w, r, target, errors.New("base config must be a JSON object"))
+			return
+		}
+	}
+	var grid map[string][]any
+	if raw := strings.TrimSpace(r.PostFormValue("grid")); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &grid); err != nil {
+			s.errorRedirect(w, r, target, errors.New("grid must be a JSON object of arrays"))
+			return
+		}
+	}
+	combos, keys, err := expandSweep(base, grid)
+	if err != nil {
+		s.errorRedirect(w, r, target, err)
+		return
+	}
+	groupID := "sweep-" + time.Now().UTC().Format("20060102-150405")
+	groupName := strings.TrimSpace(r.PostFormValue("group_name"))
+	if groupName == "" {
+		groupName = jobType + " sweep"
+	}
+	prefix := strings.TrimSpace(r.PostFormValue("title"))
+	if prefix == "" {
+		prefix = groupName
+	}
+	if _, err := s.store.EnsureGroupCard(ctx, s.aiProject.ID, groupID, groupName,
+		fmt.Sprintf("%d jobs from %s", len(combos), strings.Join(keys, ", "))); err != nil {
+		s.errorRedirect(w, r, target, err)
+		return
+	}
+	submitted, failed := 0, 0
+	var lastErr error
+	for i, cfg := range combos {
+		title := fmt.Sprintf("%s %d/%d", prefix, i+1, len(combos))
+		payload := map[string]any{
+			"type": jobType, "config": cfg, "group_id": groupID,
+			"title": title, "tags": []string{"sweep"},
+		}
+		if _, err := s.scrib.Submit(ctx, payload); err != nil {
+			failed++
+			lastErr = err
+			continue
+		}
+		submitted++
+	}
+	if submitted == 0 {
+		s.errorRedirect(w, r, target, lastErr)
+		return
+	}
+	msg := fmt.Sprintf("Sweep %s: %d jobs submitted", groupID, submitted)
+	if failed > 0 {
+		msg += fmt.Sprintf(", %d failed", failed)
+	}
+	s.flashRedirect(w, r, target, msg)
+}
+
+// handleGroupNotesDoc links a sweep group to a write-up doc.
+func (s *Server) handleGroupNotesDoc(w http.ResponseWriter, r *http.Request) {
+	if !s.aiReady(w, r) {
+		return
+	}
+	id, ok := paramInt(r, "id")
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	it, err := s.store.GetItem(r.Context(), id)
+	if err != nil || it.Kind != "group" {
+		http.NotFound(w, r)
+		return
+	}
+	g, err := s.store.GetGroupByItem(r.Context(), id)
+	if err != nil {
+		s.errorRedirect(w, r, "/items/"+strconv.FormatInt(id, 10), err)
+		return
+	}
+	if err := s.store.SetGroupNotesDoc(r.Context(), g.GroupID, formInt64(r, "notes_doc_id")); err != nil {
+		s.errorRedirect(w, r, "/items/"+strconv.FormatInt(id, 10), err)
+		return
+	}
+	s.flashRedirect(w, r, "/items/"+strconv.FormatInt(id, 10), "Group notes doc updated")
 }
 
 // --- JSON API -------------------------------------------------------------

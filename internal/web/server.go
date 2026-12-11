@@ -115,11 +115,13 @@ func (s *Server) setupAI() {
 	}
 	s.scrib = scribbles.NewClient(s.cfg.ScribblesAPIURL, s.cfg.ScribblesAPIToken)
 	s.jobs = scribbles.NewProcessor(s.store, s.scrib, scribbles.Options{
-		ProjectID:     p.ID,
-		LinkTemplates: s.links,
-		NtfyURL:       s.cfg.NtfyURL,
-		NtfyTopic:     s.cfg.NtfyTopic,
-		Logger:        s.logger,
+		ProjectID:             p.ID,
+		LinkTemplates:         s.links,
+		NtfyURL:               s.cfg.NtfyURL,
+		NtfyTopic:             s.cfg.NtfyTopic,
+		Logger:                s.logger,
+		AlertWorkerOfflineMin: s.cfg.AlertWorkerOfflineMin,
+		AlertQueuedMin:        s.cfg.AlertQueuedMin,
 	})
 }
 
@@ -129,7 +131,16 @@ func (s *Server) StartAI(ctx context.Context) {
 	if s.jobs == nil {
 		return
 	}
-	go s.jobs.Run(ctx, time.Minute)
+	go func() {
+		// Rebuild from GET /jobs when the local card table is empty (a fresh
+		// volume or a lost SQLite file). Replays do not notify.
+		if jobs, err := s.store.ListJobs(ctx, store.JobFilter{Limit: 1}); err == nil && len(jobs) == 0 {
+			if err := s.jobs.Backfill(ctx); err != nil {
+				s.logger.Printf("ai: backfill: %v", err)
+			}
+		}
+		s.jobs.Run(ctx, time.Minute)
+	}()
 }
 
 // HookHandler serves the Scribbles webhook listener. It only accepts signed
@@ -349,9 +360,11 @@ func (s *Server) routes() {
 	// AI actions.
 	s.ui("POST /models", s.handleModelCreate)
 	s.ui("POST /jobs/submit", s.handleJobSubmit)
+	s.ui("POST /jobs/sweep", s.handleJobSweep)
 	s.ui("POST /items/{id}/job/cancel", s.handleJobCancel)
 	s.ui("POST /items/{id}/job/retry", s.handleJobRetry)
 	s.ui("POST /items/{id}/job/writeup", s.handleJobWriteup)
+	s.ui("POST /items/{id}/group-doc", s.handleGroupNotesDoc)
 
 	// Operational endpoints.
 	s.mux.HandleFunc("GET /healthz", s.handleHealth)

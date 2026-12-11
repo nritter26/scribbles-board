@@ -240,6 +240,8 @@ All settings are environment variables (see `.env.example`).
 | `BOARD_LINK_GRAFANA` | blank | URL template for the Grafana dashboard |
 | `BOARD_LINK_LOKI` | blank | URL template for the Loki log query |
 | `BOARD_LINK_WORKERS` | blank | URL template for the worker page |
+| `ALERT_WORKER_OFFLINE_MINUTES` | `10` | Silent-worker alert threshold |
+| `ALERT_QUEUED_MINUTES` | `15` | Stuck-queued alert threshold |
 | `GITHUB_TOKEN` | blank | Fine-grained, read-only repo metadata token |
 | `BOARD_HUB_URL` | `http://192.168.1.121:9088/hub` | External “Mallard's Hub” sidebar link |
 | `BOARD_SCRIBBLES_URL` | `http://192.168.1.121:8181/main` | External “Scribbles” sidebar link |
@@ -292,10 +294,10 @@ backfilling `GET /events`; only manual cards and docs need the backup.
 | `CANCELLED` | Done | Labeled `cancelled` |
 
 Cards are keyed on `scribbles_job_id`, so applying the same event twice is
-idempotent. The board never drags a job card against the scheduler: job cards
-are excluded from drag and drop, and Cancel / Retry call the Scribbles API. The
-project (`ML` by default) is created with a **Needs attention** column on first
-start.
+idempotent. The board never moves a job card against the scheduler: job cards are
+excluded from drag and drop, Complete is rejected, and the move API returns
+`409` for them; Cancel / Retry call the Scribbles API instead. The project (`ML`
+by default) is created with a **Needs attention** column on first start.
 
 ### Webhook receiver on 8181
 
@@ -347,14 +349,18 @@ Send the matching environment to the Scribbles API:
 On startup and every 60 seconds the board calls `GET {SCRIBBLES_API_URL}/events?after=<cursor>`
 and applies anything the webhook missed. The cursor is the highest event `seq`
 and is stored in the `sync_state` table, so a restart resumes where it stopped.
-If the Scribbles API is unreachable, the card data already on the board stays
-visible and the error is recorded on the next successful sync.
+If the SQLite file is lost, an empty card table triggers a rebuild from
+`GET /jobs` (the `GET /jobs?updated_after=` form is also supported by the
+client); replayed rows do not send notifications. If the Scribbles API is
+unreachable, the card data already on the board stays visible and the error is
+recorded on the next successful sync.
 
 ### Views and actions
 
-- **Board**: normal kanban plus the Needs attention column, job badges and
-  scheduler-owned cards.
-- **Runs** (`/runs`): sortable job table with group, worker and status filters,
+- **Board**: normal kanban plus the Needs attention column, job badges,
+  scheduler-owned cards and one collapsed **group card** per sweep with its
+  job cards as sub-tasks.
+- **Runs** (`/runs`): job table with group, worker, status and sort controls,
   duration and the primary final metric.
 - **Compare** (`/compare`): pick up to six runs, compare final metrics side by
   side plus a reproducibility block (job type, worker, hardware, duration,
@@ -368,16 +374,24 @@ visible and the error is recorded on the next successful sync.
   `BOARD_LINK_*` templates (`{job_id}`, `{run_id}`, `{worker_id}`,
   `{group_id}`). Empty templates hide the button. **Write-up** creates a doc
   pre-filled with the config, metrics, reproducibility fields and links.
-- **Submit**: `/runs` has a submit-from-template form that posts the type and
-  JSON config to the Scribbles API; it can save the config back as a template.
+- **Submit**: `/runs` has a submit-from-template form that posts the type, JSON
+  config, tags and optional group to the Scribbles API; it can save the config
+  back as a template. A job card can be **duplicated with edited config** from
+  the item page.
+- **Sweeps**: `/runs` expands a parameter-grid JSON object into one job per
+  combination (capped at 50) under a single `sweep-*` group, which gets one
+  board card with the child jobs collapsed under it.
 
 All actions call the Scribbles API with `SCRIBBLES_API_TOKEN`. The board does
 not keep job state it cannot re-derive.
 
 ### Notifications and metrics
 
-ntfy messages are sent for terminal job failures, worker offline events and
-when every job in a group has finished. `/metrics` adds:
+ntfy messages are sent for terminal job failures and when every job in a group
+has finished. Worker and queued-job alerts are threshold based: a worker is
+reported after `ALERT_WORKER_OFFLINE_MINUTES` without a heartbeat (and an
+automatic fleet card is created once per episode), and a `QUEUED` job after
+`ALERT_QUEUED_MINUTES` when no compatible online worker exists. `/metrics` adds:
 
 ```
 scribbles_sync_cursor
@@ -394,9 +408,10 @@ Alert on sync lag through the existing Alertmanager.
 The webhook listener and event cursor are implemented, but the Scribbles side
 (events outbox, dispatcher, `GET /events`, the extra job columns) still has to
 ship for live events. The board does not implement the checkpoint browser,
-dataset registry, energy per run, or the dead-letter view; the Spec marks those
-as later work. The "no compatible worker" explanation is limited to what the
-worker heartbeat reports.
+dataset registry, energy per run, worker benchmark history, calendar view or
+the dead-letter view; the Spec marks those as later work. The "no compatible
+worker" explanation is limited to what the worker heartbeat reports (online
+workers and free VRAM).
 
 ---
 
@@ -602,8 +617,11 @@ internal/
     static/           app.css, app.js, embedded htmx + Sortable, icon,
                       muscovy.png and the bundled JetBrains Nerd Font files
 migrations/           numbered .sql files, applied at startup (002_ai.sql adds
-                      job links, groups, snapshots, models, workers, sync state)
+                      job links, groups, snapshots, models, workers, sync state;
+                      003_ai_groups.sql adds group cards and job configs)
 garage.toml           Garage single-node config
+                      (compose also joins the external `monitoring` network for
+                      Prometheus scraping; remove it when that stack is absent)
 litestream.yml        SQLite → Garage replication
 docker/garage-init.sh Garage backup-bucket bootstrap script
 docker-compose.yml    board + garage + garage-init + litestream

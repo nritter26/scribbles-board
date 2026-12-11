@@ -18,6 +18,10 @@ import (
 type ItemView struct {
 	store.Item
 	Key           string
+	JobLinks      scribbles.Links
+	GroupTotal    int
+	GroupDone     int
+	GroupFailed   int
 	URL           string
 	ProjectURL    string
 	BodyHTML      template.HTML
@@ -49,6 +53,9 @@ func (s *Server) itemView(it store.Item) ItemView {
 	}
 	if it.DueDate != nil {
 		v.DueLabel, v.DueClass = dueLabel(*it.DueDate, it.CompletedAt != nil)
+	}
+	if it.Job != nil {
+		v.JobLinks = s.jobLinks(*it.Job)
 	}
 	return v
 }
@@ -187,6 +194,9 @@ type ItemPageView struct {
 	Item      ItemView
 	JobLinks  scribbles.Links
 	AIEnabled bool
+	Group     *store.Group
+	GroupDoc  *store.Doc
+	Docs      []store.Doc
 	States    []store.State
 	Labels    []store.Label
 	Comments  []CommentView
@@ -516,6 +526,7 @@ type RunsView struct {
 	GroupID    string
 	WorkerID   string
 	Status     string
+	Sort       string
 	AIEnabled  bool
 }
 
@@ -548,6 +559,7 @@ type FleetView struct {
 type ModelsView struct {
 	Models    []store.Model
 	Runs      []store.JobRow
+	Docs      []store.Doc
 	AIEnabled bool
 }
 

@@ -3,9 +3,11 @@ package web
 import (
 	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -183,5 +185,88 @@ func TestHookListenerVerifiesSignature(t *testing.T) {
 	h.ServeHTTP(health, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if health.Code != http.StatusOK {
 		t.Fatalf("hook health = %d", health.Code)
+	}
+}
+
+func TestBoardCollapsesGroupJobCards(t *testing.T) {
+	s := testAIServer(t)
+	ctx := context.Background()
+	groupItem, err := s.store.EnsureGroupCard(ctx, s.aiProject.ID, "sweep-77", "nightly seeds", "3 configs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, jobID := range []int64{71, 72} {
+		_, err := s.store.UpsertJobCard(ctx, store.JobCardInput{
+			ProjectID: s.aiProject.ID, ScribblesJobID: jobID,
+			Title: "child job " + strconv.Itoa(i), StateName: "In Progress",
+			StateGroup: "in_progress", GroupID: "sweep-77", JobType: "mnist_mlp",
+			LastStatus: "RUNNING", Attempts: 1, ParentID: &groupItem,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.store.RefreshGroupCard(ctx, "sweep-77"); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	resp, err := http.Get(srv.URL + "/projects/ML")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	page := string(body)
+	if !strings.Contains(page, "nightly seeds") {
+		t.Fatal("group card is missing from the board")
+	}
+	if !strings.Contains(page, "2 jobs") {
+		t.Fatal("group card summary is missing")
+	}
+	if strings.Contains(page, "child job 0") || strings.Contains(page, "child job 1") {
+		t.Fatal("group children should be collapsed, not shown as cards")
+	}
+}
+
+func TestExpandSweepCombinations(t *testing.T) {
+	combos, keys, err := expandSweep(
+		map[string]any{"epochs": float64(5)},
+		map[string][]any{
+			"seed": {float64(1), float64(2)},
+			"lr":   {0.1, 0.01, 0.001},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(combos) != 6 {
+		t.Fatalf("combos = %d, want 6", len(combos))
+	}
+	if len(keys) != 2 || keys[0] != "lr" {
+		t.Fatalf("keys = %v", keys)
+	}
+	for _, c := range combos {
+		if c["epochs"] != float64(5) {
+			t.Fatalf("base config lost: %+v", c)
+		}
+	}
+	big := map[string][]any{}
+	for i := 0; i < 5; i++ {
+		vals := make([]any, 0, 10)
+		for j := 0; j < 10; j++ {
+			vals = append(vals, j)
+		}
+		big[string(rune('a'+i))] = vals
+	}
+	combos, _, err = expandSweep(nil, big)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(combos) != 50 {
+		t.Fatalf("sweep cap = %d, want 50", len(combos))
+	}
+	if _, _, err := expandSweep(nil, map[string][]any{"empty": {}}); err == nil {
+		t.Fatal("empty grid parameter should error")
 	}
 }

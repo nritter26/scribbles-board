@@ -2,10 +2,14 @@ package scribbles
 
 import (
 	"context"
+	"io"
 	"log"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"scribbles/internal/db"
 	"scribbles/internal/store"
@@ -212,4 +216,181 @@ func mustJobs(t *testing.T, st *store.Store) []store.JobRow {
 		t.Fatal(err)
 	}
 	return jobs
+}
+
+func TestGroupCardCollapsesSweepChildren(t *testing.T) {
+	pr, st, p := testProcessor(t)
+	ctx := context.Background()
+
+	for i, jobID := range []int64{31, 32} {
+		ev := jobEvent("evt_g"+string(rune('a'+i)), int64(i+1), Job{
+			ID: jobID, Type: "mnist_mlp", Status: "RUNNING", GroupID: "sweep-1",
+			GroupName: "mnist seeds", Attempt: 1,
+		})
+		if err := pr.Apply(ctx, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	groups, err := st.ListGroups(ctx)
+	if err != nil || len(groups) != 1 || groups[0].ItemID == nil {
+		t.Fatalf("groups = %+v, err = %v", groups, err)
+	}
+	group, err := st.GetItem(ctx, *groups[0].ItemID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if group.Kind != "group" {
+		t.Fatalf("group card kind = %q", group.Kind)
+	}
+	items, _ := st.ListItemsByProject(ctx, p.ID)
+	children := 0
+	for _, it := range items {
+		if it.ParentID != nil && *it.ParentID == group.ID {
+			children++
+		}
+	}
+	if children != 2 {
+		t.Fatalf("group children = %d, want 2", children)
+	}
+
+	// Finishing both children moves the group card to Done.
+	for i, jobID := range []int64{31, 32} {
+		ev := jobEvent("evt_gs"+string(rune('a'+i)), int64(i+10), Job{
+			ID: jobID, Status: "SUCCEEDED", GroupID: "sweep-1", Attempt: 1,
+		})
+		if err := pr.Apply(ctx, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	group, _ = st.GetItem(ctx, group.ID)
+	if group.StateName != "Done" {
+		t.Fatalf("group state = %q, want Done", group.StateName)
+	}
+}
+
+func TestBackfillRebuildsCardsFromJobs(t *testing.T) {
+	pr, st, p := testProcessor(t)
+	ctx := context.Background()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/jobs" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"jobs":[
+			{"id":41,"type":"mnist_mlp","status":"SUCCEEDED","attempt":1,"title":"backfill one",
+			 "metrics":{"test_acc":0.9},"config":{"seed":1}},
+			{"id":42,"type":"mnist_mlp","status":"FAILED","attempt":2,"title":"backfill two",
+			 "group_id":"g-9","group_name":"nightly"}
+		]}`)
+	}))
+	defer srv.Close()
+	pr.client = NewClient(srv.URL, "")
+
+	if err := pr.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	jobs, _ := st.ListJobs(ctx, store.JobFilter{})
+	if len(jobs) != 2 {
+		t.Fatalf("backfilled jobs = %d, want 2", len(jobs))
+	}
+	if jobs[0].Job.Config == "" || jobs[0].Job.Config == "{}" {
+		t.Fatalf("job config not stored: %q", jobs[0].Job.Config)
+	}
+	// Backfill must not move the event cursor; the next poll still starts at 0.
+	if state, _ := st.GetSyncState(ctx); state.Cursor != 0 {
+		t.Fatalf("backfill moved cursor to %d", state.Cursor)
+	}
+	if err := pr.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if jobs, _ := st.ListJobs(ctx, store.JobFilter{}); len(jobs) != 2 {
+		t.Fatalf("second backfill duplicated cards: %d", len(jobs))
+	}
+	// The failed backfilled job still lands in Needs attention, with its group card.
+	var failed bool
+	items, _ := st.ListItemsByProject(ctx, p.ID)
+	for _, it := range items {
+		if it.Kind == "group" && it.Title == "nightly" {
+			failed = true
+		}
+	}
+	if !failed {
+		t.Fatal("backfill did not create the group card")
+	}
+}
+
+func TestCheckAlertsCreatesOfflineCardAfterThreshold(t *testing.T) {
+	pr, st, p := testProcessor(t)
+	ctx := context.Background()
+	posts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		posts++
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	pr.opts.NtfyURL = srv.URL
+	pr.opts.NtfyTopic = "alerts"
+	pr.opts.AlertWorkerOfflineMin = 5
+
+	old := time.Now().UTC().Add(-30 * time.Minute).Format(time.RFC3339)
+	if err := st.UpsertWorker(ctx, store.Worker{
+		ID: "mallard-server2", Online: false, LastHeartbeat: &old,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	pr.checkAlerts(ctx)
+	if posts != 1 {
+		t.Fatalf("ntfy posts = %d, want 1", posts)
+	}
+	items, _ := st.ListItemsByProject(ctx, p.ID)
+	var card bool
+	for _, it := range items {
+		if it.Title == "Worker mallard-server2 is offline" {
+			card = true
+		}
+	}
+	if !card {
+		t.Fatal("offline worker card was not created")
+	}
+	// A second pass must not repeat the alert or the card.
+	pr.checkAlerts(ctx)
+	if posts != 1 {
+		t.Fatalf("duplicate alert: posts = %d", posts)
+	}
+	if items, _ := st.ListItemsByProject(ctx, p.ID); len(items) != 1 {
+		t.Fatalf("duplicate offline card: %d items", len(items))
+	}
+}
+
+func TestQueuedStuckAlertNeedsCompatibleWorker(t *testing.T) {
+	pr, st, _ := testProcessor(t)
+	ctx := context.Background()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	pr.opts.NtfyURL = srv.URL
+	pr.opts.NtfyTopic = "alerts"
+	pr.opts.AlertQueuedMin = 1
+
+	old := time.Now().UTC().Add(-20 * time.Minute).Format(time.RFC3339)
+	_, err := st.UpsertJobCard(ctx, store.JobCardInput{
+		ProjectID: pr.opts.ProjectID, ScribblesJobID: 51, Title: "waiting job",
+		StateName: "Todo", StateGroup: "todo", JobType: "mnist_mlp",
+		Accelerator: "cuda", LastStatus: "QUEUED", Attempts: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Backdate the job so it is past the threshold.
+	if _, err := st.W.ExecContext(ctx,
+		`UPDATE job_links SET updated_at = ? WHERE scribbles_job_id = 51`, old); err != nil {
+		t.Fatal(err)
+	}
+	pr.checkAlerts(ctx)
+	seen, _ := st.GetSetting(ctx, "alert_queued_51", "")
+	if seen != old {
+		t.Fatalf("queued alert not recorded, seen = %q", seen)
+	}
 }

@@ -15,6 +15,17 @@
     {{if gt .Job.Attempts 1}}<span class="badge">attempt {{.Job.Attempts}}</span>{{end}}
     {{if .Job.GroupID}}<span class="badge">group {{.Job.GroupID}}</span>{{end}}
   </div>
+  <div class="job-card-links">
+    {{if .JobLinks.MLflow}}<a href="{{.JobLinks.MLflow}}" target="_blank" rel="noopener" title="MLflow run">MLflow ↗</a>{{end}}
+    {{if .JobLinks.Grafana}}<a href="{{.JobLinks.Grafana}}" target="_blank" rel="noopener" title="Grafana dashboard">Grafana ↗</a>{{end}}
+    {{if .JobLinks.Loki}}<a href="{{.JobLinks.Loki}}" target="_blank" rel="noopener" title="Loki logs">Loki ↗</a>{{end}}
+    {{if .JobLinks.Workers}}<a href="{{.JobLinks.Workers}}" target="_blank" rel="noopener" title="Worker page">Worker ↗</a>{{end}}
+  </div>
+  {{end}}
+  {{if eq .Kind "group"}}
+  <div class="group-summary">
+    ⧉ {{.GroupTotal}} job{{if ne .GroupTotal 1}}s{{end}} · {{.GroupDone}} done{{if .GroupFailed}} · <span class="danger-text">{{.GroupFailed}} failed</span>{{end}}
+  </div>
   {{end}}
   {{if .Labels}}
   <div class="labels">
@@ -29,9 +40,11 @@
     {{if .CommentCount}}<span class="muted small">✎ {{.CommentCount}}</span>{{end}}
   </div>
   <div class="card-actions">
+    {{if not .Job}}
     <form method="post" action="/items/{{.ID}}/complete" class="inline">
       <button class="icon-btn ok" title="Complete (x)" aria-label="Complete">✓</button>
     </form>
+    {{end}}
     <form method="post" action="/items/{{.ID}}/delete" class="inline" onsubmit="return confirm('Move this item to trash?')">
       <button class="icon-btn danger" title="Delete" aria-label="Delete">×</button>
     </form>

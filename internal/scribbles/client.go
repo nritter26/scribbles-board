@@ -40,7 +40,10 @@ type Job struct {
 	Hardware        string             `json:"hardware"`
 	Metrics         map[string]float64 `json:"metrics"`
 	ConfigSummary   string             `json:"config_summary"`
+	Config          map[string]any     `json:"config"`
 	Tags            []string           `json:"tags"`
+	CreatedAt       string             `json:"created_at"`
+	UpdatedAt       string             `json:"updated_at"`
 }
 
 // Worker is a fleet heartbeat.
@@ -126,6 +129,30 @@ func (c *Client) Events(ctx context.Context, after int64) ([]Event, error) {
 		return nil, err
 	}
 	return out.Events, nil
+}
+
+// Jobs fetches job rows, optionally only those updated after a timestamp.
+// It is the rebuild/backfill path when the event cursor is lost.
+func (c *Client) Jobs(ctx context.Context, updatedAfter string) ([]Job, error) {
+	path := "/jobs"
+	if updatedAfter != "" {
+		path += "?updated_after=" + url.QueryEscape(updatedAfter)
+	}
+	var raw json.RawMessage
+	if err := c.decode(ctx, http.MethodGet, path, nil, &raw); err != nil {
+		return nil, err
+	}
+	var wrapped struct {
+		Jobs []Job `json:"jobs"`
+	}
+	if err := json.Unmarshal(raw, &wrapped); err == nil && wrapped.Jobs != nil {
+		return wrapped.Jobs, nil
+	}
+	var list []Job
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return nil, fmt.Errorf("decode %s: %w", path, err)
+	}
+	return list, nil
 }
 
 // Cancel asks the scheduler to cancel a job.

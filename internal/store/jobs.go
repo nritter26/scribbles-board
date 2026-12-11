@@ -26,6 +26,7 @@ type JobInfo struct {
 	MLFlowRunID    string  `json:"mlflow_run_id"`
 	GitCommit      string  `json:"git_commit"`
 	Seed           string  `json:"seed"`
+	Config         string  `json:"config"`
 	StartedAt      *string `json:"started_at"`
 	FinishedAt     *string `json:"finished_at"`
 	LastSeq        int64   `json:"last_seq"`
@@ -72,6 +73,8 @@ type Group struct {
 	GroupID       string `json:"group_id"`
 	Name          string `json:"name"`
 	ConfigSummary string `json:"config_summary"`
+	ItemID        *int64 `json:"item_id"`
+	NotesDocID    *int64 `json:"notes_doc_id"`
 	CreatedAt     string `json:"created_at"`
 	UpdatedAt     string `json:"updated_at"`
 }
@@ -87,10 +90,10 @@ type SyncState struct {
 
 const jobLinkCols = `item_id, scribbles_job_id, COALESCE(group_id,''), job_type, COALESCE(worker_id,''),
 	COALESCE(accelerator,''), attempts, last_status, retry_scheduled, COALESCE(mlflow_run_id,''),
-	COALESCE(git_commit,''), COALESCE(seed,''), started_at, finished_at, last_seq, updated_at`
+	COALESCE(git_commit,''), COALESCE(seed,''), COALESCE(config,'{}'), started_at, finished_at, last_seq, updated_at`
 
 const jobInsertCols = `item_id, scribbles_job_id, group_id, job_type, worker_id, accelerator,
-	attempts, last_status, retry_scheduled, mlflow_run_id, git_commit, seed, started_at,
+	attempts, last_status, retry_scheduled, mlflow_run_id, git_commit, seed, config, started_at,
 	finished_at, last_seq, updated_at`
 
 func scanJobInfo(sc rowScanner) (JobInfo, error) {
@@ -99,7 +102,7 @@ func scanJobInfo(sc rowScanner) (JobInfo, error) {
 	var retry int
 	err := sc.Scan(&j.ItemID, &j.ScribblesJobID, &j.GroupID, &j.JobType, &j.WorkerID,
 		&j.Accelerator, &j.Attempts, &j.LastStatus, &retry, &j.MLFlowRunID,
-		&j.GitCommit, &j.Seed, &started, &finished, &j.LastSeq, &j.UpdatedAt)
+		&j.GitCommit, &j.Seed, &j.Config, &started, &finished, &j.LastSeq, &j.UpdatedAt)
 	j.RetryScheduled = retry != 0
 	if started.Valid && started.String != "" {
 		j.StartedAt = &started.String
@@ -177,6 +180,8 @@ type JobCardInput struct {
 	MLFlowRunID    string
 	GitCommit      string
 	Seed           string
+	Config         string
+	ParentID       *int64
 	StartedAt      *string
 	FinishedAt     *string
 	LastSeq        int64
@@ -214,12 +219,14 @@ func (s *Store) UpsertJobCard(ctx context.Context, in JobCardInput) (Item, error
 	if errors.Is(err, ErrNotFound) {
 		it, err := s.CreateItem(ctx, ItemInput{
 			ProjectID: &in.ProjectID, Title: in.Title, Body: in.Body, StateID: &stateID,
+			ParentID: in.ParentID,
 		})
 		if err != nil {
 			return Item{}, err
 		}
 		if _, err := s.W.ExecContext(ctx,
-			`UPDATE items SET kind = 'job', group_key = ? WHERE id = ?`, in.GroupID, it.ID); err != nil {
+			`UPDATE items SET kind = 'job', group_key = ?, parent_id = COALESCE(?, parent_id) WHERE id = ?`,
+			in.GroupID, int64Arg(in.ParentID), it.ID); err != nil {
 			return Item{}, err
 		}
 		if err := s.setJobLabels(ctx, it.ID, in.LabelNames); err != nil {
@@ -227,10 +234,10 @@ func (s *Store) UpsertJobCard(ctx context.Context, in JobCardInput) (Item, error
 		}
 		if _, err := s.W.ExecContext(ctx,
 			`INSERT INTO job_links(`+jobInsertCols+`)
-			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			it.ID, in.ScribblesJobID, in.GroupID, in.JobType, in.WorkerID,
 			in.Accelerator, maxInt(in.Attempts, 1), in.LastStatus, boolInt(in.RetryScheduled),
-			in.MLFlowRunID, in.GitCommit, in.Seed, in.StartedAt, in.FinishedAt, in.LastSeq, now); err != nil {
+			in.MLFlowRunID, in.GitCommit, in.Seed, configOr(in.Config), in.StartedAt, in.FinishedAt, in.LastSeq, now); err != nil {
 			return Item{}, err
 		}
 		return s.GetItem(ctx, it.ID)
@@ -242,8 +249,8 @@ func (s *Store) UpsertJobCard(ctx context.Context, in JobCardInput) (Item, error
 	// Update the existing card. Move it only when the mapped column changes,
 	// and always append at the end of the target column.
 	if _, err := s.W.ExecContext(ctx,
-		`UPDATE items SET title = ?, body = ?, group_key = ?, updated_at = ? WHERE id = ?`,
-		in.Title, in.Body, in.GroupID, now, existing.ItemID); err != nil {
+		`UPDATE items SET title = ?, body = ?, group_key = ?, parent_id = COALESCE(?, parent_id), updated_at = ? WHERE id = ?`,
+		in.Title, in.Body, in.GroupID, int64Arg(in.ParentID), now, existing.ItemID); err != nil {
 		return Item{}, err
 	}
 	cur, err := s.GetItem(ctx, existing.ItemID)
@@ -266,15 +273,23 @@ func (s *Store) UpsertJobCard(ctx context.Context, in JobCardInput) (Item, error
 	if _, err := s.W.ExecContext(ctx,
 		`UPDATE job_links SET group_id = ?, job_type = ?, worker_id = ?, accelerator = ?,
 		 attempts = ?, last_status = ?, retry_scheduled = ?, mlflow_run_id = ?, git_commit = ?,
-		 seed = ?, started_at = COALESCE(?, started_at), finished_at = COALESCE(?, finished_at),
+		 seed = ?, config = ?, started_at = COALESCE(?, started_at), finished_at = COALESCE(?, finished_at),
 		 last_seq = ?, updated_at = ?
 		 WHERE scribbles_job_id = ?`,
 		in.GroupID, in.JobType, in.WorkerID, in.Accelerator, maxInt(in.Attempts, 1),
-		in.LastStatus, boolInt(in.RetryScheduled), in.MLFlowRunID, in.GitCommit, in.Seed,
+		in.LastStatus, boolInt(in.RetryScheduled), in.MLFlowRunID, in.GitCommit, in.Seed, configOr(in.Config),
 		in.StartedAt, in.FinishedAt, in.LastSeq, now, in.ScribblesJobID); err != nil {
 		return Item{}, err
 	}
 	return s.GetItem(ctx, existing.ItemID)
+}
+
+// configOr keeps the config column valid JSON.
+func configOr(v string) string {
+	if strings.TrimSpace(v) == "" {
+		return "{}"
+	}
+	return v
 }
 
 // SetJobStatus records a scheduler status on an existing card.
@@ -474,7 +489,7 @@ func (s *Store) ListJobs(ctx context.Context, f JobFilter) ([]JobRow, error) {
 		COALESCE(st.name,''), j.scribbles_job_id, COALESCE(j.group_id,''), j.job_type,
 		COALESCE(j.worker_id,''), COALESCE(j.accelerator,''), j.attempts, j.last_status,
 		j.retry_scheduled, COALESCE(j.mlflow_run_id,''), COALESCE(j.git_commit,''),
-		COALESCE(j.seed,''), j.started_at, j.finished_at, j.last_seq, j.updated_at,
+		COALESCE(j.seed,''), COALESCE(j.config,'{}'), j.started_at, j.finished_at, j.last_seq, j.updated_at,
 		i.created_at, i.updated_at
 		FROM job_links j JOIN items i ON i.id = j.item_id
 		LEFT JOIN projects p ON p.id = i.project_id
@@ -494,7 +509,7 @@ func (s *Store) ListJobs(ctx context.Context, f JobFilter) ([]JobRow, error) {
 		if err := rows.Scan(&r.ItemID, &r.Key, &r.Title, &r.ProjectKey, &r.StateName,
 			&r.Job.ScribblesJobID, &r.Job.GroupID, &r.Job.JobType, &r.Job.WorkerID,
 			&r.Job.Accelerator, &r.Job.Attempts, &r.Job.LastStatus, &retry,
-			&r.Job.MLFlowRunID, &r.Job.GitCommit, &r.Job.Seed, &started, &finished,
+			&r.Job.MLFlowRunID, &r.Job.GitCommit, &r.Job.Seed, &r.Job.Config, &started, &finished,
 			&r.Job.LastSeq, &r.Job.UpdatedAt, &r.CreatedAt, &r.UpdatedAt); err != nil {
 			return nil, err
 		}
@@ -558,7 +573,8 @@ func (s *Store) EnsureGroup(ctx context.Context, groupID, name, summary string) 
 // ListGroups returns sweep groups ordered by most recent activity.
 func (s *Store) ListGroups(ctx context.Context) ([]Group, error) {
 	rows, err := s.R.QueryContext(ctx,
-		`SELECT group_id,name,config_summary,created_at,updated_at FROM groups ORDER BY updated_at DESC`)
+		`SELECT group_id,name,config_summary,item_id,notes_doc_id,created_at,updated_at
+		 FROM groups ORDER BY updated_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -566,12 +582,195 @@ func (s *Store) ListGroups(ctx context.Context) ([]Group, error) {
 	var out []Group
 	for rows.Next() {
 		var g Group
-		if err := rows.Scan(&g.GroupID, &g.Name, &g.ConfigSummary, &g.CreatedAt, &g.UpdatedAt); err != nil {
+		var itemID, notes sql.NullInt64
+		if err := rows.Scan(&g.GroupID, &g.Name, &g.ConfigSummary, &itemID, &notes,
+			&g.CreatedAt, &g.UpdatedAt); err != nil {
 			return nil, err
+		}
+		if itemID.Valid {
+			g.ItemID = &itemID.Int64
+		}
+		if notes.Valid {
+			g.NotesDocID = &notes.Int64
 		}
 		out = append(out, g)
 	}
 	return out, rows.Err()
+}
+
+// GetGroupByItem loads the group behind a group card.
+func (s *Store) GetGroupByItem(ctx context.Context, itemID int64) (Group, error) {
+	var g Group
+	var itemIDCol, notes sql.NullInt64
+	err := s.R.QueryRowContext(ctx,
+		`SELECT group_id,name,config_summary,item_id,notes_doc_id,created_at,updated_at
+		 FROM groups WHERE item_id = ?`, itemID).
+		Scan(&g.GroupID, &g.Name, &g.ConfigSummary, &itemIDCol, &notes, &g.CreatedAt, &g.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return g, ErrNotFound
+	}
+	if itemIDCol.Valid {
+		g.ItemID = &itemIDCol.Int64
+	}
+	if notes.Valid {
+		g.NotesDocID = &notes.Int64
+	}
+	return g, err
+}
+
+// SetGroupNotesDoc links a group to a markdown write-up doc.
+func (s *Store) SetGroupNotesDoc(ctx context.Context, groupID string, docID *int64) error {
+	_, err := s.W.ExecContext(ctx,
+		`UPDATE groups SET notes_doc_id = ?, updated_at = ? WHERE group_id = ?`,
+		int64Arg(docID), Now(), groupID)
+	return err
+}
+
+// EnsureGroupCard returns the board card for a sweep group, creating it (and
+// the groups row) when it does not exist. Job cards for the group become its
+// children and are collapsed under it on the board.
+func (s *Store) EnsureGroupCard(ctx context.Context, projectID int64, groupID, name, summary string) (int64, error) {
+	if groupID == "" {
+		return 0, errors.New("group id is required")
+	}
+	if err := s.EnsureGroup(ctx, groupID, name, summary); err != nil {
+		return 0, err
+	}
+	var itemID sql.NullInt64
+	if err := s.R.QueryRowContext(ctx,
+		`SELECT item_id FROM groups WHERE group_id = ?`, groupID).Scan(&itemID); err != nil {
+		return 0, err
+	}
+	if itemID.Valid && itemID.Int64 > 0 {
+		var alive int
+		if err := s.R.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM items WHERE id = ? AND deleted_at IS NULL`, itemID.Int64).Scan(&alive); err == nil && alive > 0 {
+			return itemID.Int64, nil
+		}
+	}
+	if name == "" {
+		name = "Sweep " + groupID
+	}
+	stateID, err := s.ensureState(ctx, projectID, "In Progress", "in_progress")
+	if err != nil {
+		return 0, err
+	}
+	it, err := s.CreateItem(ctx, ItemInput{
+		ProjectID: &projectID, Title: name, Body: summary, StateID: &stateID,
+	})
+	if err != nil {
+		return 0, err
+	}
+	if _, err := s.W.ExecContext(ctx,
+		`UPDATE items SET kind = 'group' WHERE id = ?`, it.ID); err != nil {
+		return 0, err
+	}
+	if err := s.setJobLabels(ctx, it.ID, []string{"group"}); err != nil {
+		return 0, err
+	}
+	if _, err := s.W.ExecContext(ctx,
+		`UPDATE groups SET item_id = ?, updated_at = ? WHERE group_id = ?`, it.ID, Now(), groupID); err != nil {
+		return 0, err
+	}
+	return it.ID, nil
+}
+
+// RefreshGroupCard moves the group card to the aggregate column and records a
+// short summary: Needs attention when any child failed, Done when all children
+// are terminal, In Progress while anything is active, otherwise Todo.
+func (s *Store) RefreshGroupCard(ctx context.Context, groupID string) error {
+	if groupID == "" {
+		return nil
+	}
+	var itemID sql.NullInt64
+	if err := s.R.QueryRowContext(ctx,
+		`SELECT item_id FROM groups WHERE group_id = ?`, groupID).Scan(&itemID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	}
+	if !itemID.Valid || itemID.Int64 == 0 {
+		return nil
+	}
+	var projectID sql.NullInt64
+	if err := s.R.QueryRowContext(ctx,
+		`SELECT project_id FROM items WHERE id = ?`, itemID.Int64).Scan(&projectID); err != nil {
+		return err
+	}
+	if !projectID.Valid {
+		return nil
+	}
+	rows, err := s.R.QueryContext(ctx,
+		`SELECT j.last_status, j.retry_scheduled FROM job_links j
+		 JOIN items i ON i.id = j.item_id
+		 WHERE j.group_id = ? AND i.deleted_at IS NULL`, groupID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	total, ok, failed, active, pending := 0, 0, 0, 0, 0
+	for rows.Next() {
+		var status string
+		var retry int
+		if err := rows.Scan(&status, &retry); err != nil {
+			return err
+		}
+		total++
+		up := strings.ToUpper(status)
+		switch up {
+		case "SUCCEEDED", "CANCELLED":
+			ok++
+		case "FAILED":
+			if retry != 0 {
+				active++
+			} else {
+				failed++
+			}
+		case "RUNNING", "SUBMITTING":
+			active++
+		default:
+			pending++
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if total == 0 {
+		return nil
+	}
+	column, grp := "Todo", "todo"
+	switch {
+	case failed > 0:
+		column, grp = "Needs attention", "in_progress"
+	case ok == total:
+		column, grp = "Done", "done"
+	case active > 0:
+		column, grp = "In Progress", "in_progress"
+	}
+	stateID, err := s.ensureState(ctx, projectID.Int64, column, grp)
+	if err != nil {
+		return err
+	}
+	cur, err := s.GetItem(ctx, itemID.Int64)
+	if err != nil {
+		return err
+	}
+	if cur.StateID == nil || *cur.StateID != stateID {
+		var maxPos sql.NullFloat64
+		if err := s.R.QueryRowContext(ctx,
+			`SELECT MAX(position) FROM items WHERE state_id = ? AND deleted_at IS NULL`, stateID).Scan(&maxPos); err != nil {
+			return err
+		}
+		if err := s.MoveItem(ctx, itemID.Int64, stateID, maxPos.Float64+1000); err != nil {
+			return err
+		}
+	}
+	summary := fmt.Sprintf("Sweep **%s** · %d jobs: %d ok, %d failed, %d running, %d queued",
+		groupID, total, ok, failed, active, pending)
+	_, err = s.W.ExecContext(ctx,
+		`UPDATE items SET body = ?, updated_at = ? WHERE id = ?`, summary, Now(), itemID.Int64)
+	return err
 }
 
 // --- workers --------------------------------------------------------------

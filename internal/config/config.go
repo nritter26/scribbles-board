@@ -59,6 +59,12 @@ type Config struct {
 	LinkGrafana string
 	LinkLoki    string
 	LinkWorkers string
+
+	// Alert thresholds in minutes. A worker is reported offline only after
+	// this long without a heartbeat, and a queued job only after it has been
+	// waiting this long with no compatible worker.
+	AlertWorkerOfflineMin int
+	AlertQueuedMin        int
 }
 
 // Load reads configuration from environment variables. Defaults are chosen so
@@ -81,17 +87,19 @@ func Load() Config {
 		NtfyURL:      os.Getenv("NTFY_URL"),
 		NtfyTopic:    os.Getenv("NTFY_TOPIC"),
 
-		Mode:              boardMode(os.Getenv("BOARD_MODE")),
-		ScribblesAPIURL:   strings.TrimRight(env("SCRIBBLES_API_URL", "http://127.0.0.1:8181"), "/"),
-		ScribblesAPIToken: os.Getenv("SCRIBBLES_API_TOKEN"),
-		HookListen:        strings.TrimSpace(os.Getenv("HOOK_LISTEN")),
-		HookSecret:        os.Getenv("HOOK_SECRET"),
-		ProjectKey:        env("BOARD_PROJECT_KEY", "ML"),
-		ProjectName:       env("BOARD_PROJECT_NAME", "Scribbles AI"),
-		LinkMLflow:        linkTemplate("BOARD_LINK_MLFLOW"),
-		LinkGrafana:       linkTemplate("BOARD_LINK_GRAFANA"),
-		LinkLoki:          linkTemplate("BOARD_LINK_LOKI"),
-		LinkWorkers:       linkTemplate("BOARD_LINK_WORKERS"),
+		Mode:                  boardMode(os.Getenv("BOARD_MODE")),
+		ScribblesAPIURL:       strings.TrimRight(env("SCRIBBLES_API_URL", "http://127.0.0.1:8181"), "/"),
+		ScribblesAPIToken:     os.Getenv("SCRIBBLES_API_TOKEN"),
+		HookListen:            strings.TrimSpace(os.Getenv("HOOK_LISTEN")),
+		HookSecret:            os.Getenv("HOOK_SECRET"),
+		ProjectKey:            env("BOARD_PROJECT_KEY", "ML"),
+		ProjectName:           env("BOARD_PROJECT_NAME", "Scribbles AI"),
+		LinkMLflow:            linkTemplate("BOARD_LINK_MLFLOW"),
+		LinkGrafana:           linkTemplate("BOARD_LINK_GRAFANA"),
+		LinkLoki:              linkTemplate("BOARD_LINK_LOKI"),
+		LinkWorkers:           linkTemplate("BOARD_LINK_WORKERS"),
+		AlertWorkerOfflineMin: envInt("ALERT_WORKER_OFFLINE_MINUTES", 10),
+		AlertQueuedMin:        envInt("ALERT_QUEUED_MINUTES", 15),
 	}
 	mb, err := strconv.ParseInt(env("MAX_UPLOAD_MB", "20"), 10, 64)
 	if err != nil || mb <= 0 {
@@ -150,6 +158,15 @@ func linkTemplate(key string) string {
 		}
 	}
 	return ""
+}
+
+// envInt parses a positive integer, falling back to def.
+func envInt(key string, def int) int {
+	n, err := strconv.Atoi(strings.TrimSpace(os.Getenv(key)))
+	if err != nil || n <= 0 {
+		return def
+	}
+	return n
 }
 
 func env(key, def string) string {

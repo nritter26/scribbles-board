@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -248,6 +249,10 @@ func (s *Server) handleItemUpdate(w http.ResponseWriter, r *http.Request) {
 	if cur.ProjectID == nil {
 		up.StateID = nil
 	}
+	if cur.Job != nil {
+		// Scheduler-owned cards keep their column; title and body stay editable.
+		up.StateID = cur.StateID
+	}
 	if err := s.store.UpdateItem(ctx, id, up); err != nil {
 		s.errorRedirect(w, r, "/items/"+strconv.FormatInt(id, 10), err)
 		return
@@ -298,6 +303,11 @@ func (s *Server) handleItemComplete(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if it.Job != nil {
+		s.errorRedirect(w, r, refererOr(r, "/inbox"),
+			errors.New("job cards follow the scheduler; use Retry or Cancel"))
+		return
+	}
 	changed, err := s.store.CompleteItem(r.Context(), id)
 	if err != nil {
 		s.errorRedirect(w, r, refererOr(r, "/inbox"), err)
@@ -333,6 +343,10 @@ func (s *Server) handleItemMove(w http.ResponseWriter, r *http.Request) {
 	it, err := s.store.GetItem(r.Context(), id)
 	if err != nil || it.DeletedAt != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "item not found"})
+		return
+	}
+	if it.Job != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "job cards follow the scheduler"})
 		return
 	}
 	st, err := s.store.GetState(r.Context(), req.StateID)
