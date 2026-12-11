@@ -77,7 +77,7 @@ func Load() Config {
 		PasswordHash: normalizeHash(os.Getenv("BOARD_PASSWORD_HASH")),
 		APIToken:     os.Getenv("BOARD_API_TOKEN"),
 		S3Endpoint:   os.Getenv("S3_ENDPOINT"),
-		S3Region:     env("S3_REGION", "garage"),
+		S3Region:     env("S3_REGION", "us-east-1"),
 		S3Bucket:     env("S3_BUCKET", "board-uploads"),
 		S3AccessKey:  os.Getenv("S3_ACCESS_KEY"),
 		S3SecretKey:  os.Getenv("S3_SECRET_KEY"),
