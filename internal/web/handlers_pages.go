@@ -439,6 +439,7 @@ func (s *Server) handleProjectSettings(w http.ResponseWriter, r *http.Request) {
 	states, _ := s.store.ListStates(ctx, p.ID)
 	view := ProjectSettingsView{Project: p, States: states, GitHubConfigured: s.gh.Configured()}
 	if s.gh.Configured() {
+		view.GitHub, view.GitHubError = s.githubActivity(ctx, p)
 		repos, err := s.gh.Repos(ctx)
 		if err != nil {
 			view.GitHubError = err.Error()
@@ -447,7 +448,7 @@ func (s *Server) handleProjectSettings(w http.ResponseWriter, r *http.Request) {
 			sel := p.GitHubRepoID != nil && *p.GitHubRepoID == repo.ID
 			view.Repos = append(view.Repos, RepoView{
 				ID: repo.ID, FullName: repo.FullName, HTMLURL: repo.HTMLURL,
-				Private: repo.Private, Selected: sel,
+				Private: repo.Private, Selected: sel, Stars: repo.Stars,
 			})
 		}
 	}

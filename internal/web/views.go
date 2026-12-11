@@ -294,6 +294,7 @@ type RepoView struct {
 	FullName string
 	HTMLURL  string
 	Private  bool
+	Stars    int
 	Selected bool
 }
 
