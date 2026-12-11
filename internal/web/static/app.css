@@ -834,3 +834,5 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(3px); 
 .check-warn .check-state { color: #fbbf24; }
 .check-danger .check-state { color: #ff5d73; }
 .check-unknown .check-state { color: var(--muted); }
+.artifact-list { display: flex; flex-direction: column; gap: 0.35rem; padding: 0; margin: 0; list-style: none; }
+.artifact-list li { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }

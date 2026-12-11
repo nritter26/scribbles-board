@@ -1,0 +1,106 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div>
+    <div class="crumbs"><a href="/">Projects</a> / <span>Operations</span></div>
+    <h1>MLflow</h1>
+    <p class="muted">Experiments from the tracking server: training loss, validation accuracy, epochs, hyperparameters and model artifacts.</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn ghost" href="/operations#training">Training metrics</a>
+    {{if .BaseURL}}<a class="btn ghost" href="{{.BaseURL}}" target="_blank" rel="noopener noreferrer">Open MLflow ↗</a>{{end}}
+  </div>
+</div>
+
+{{if .Error}}<div class="flash error">{{.Error}}</div>{{end}}
+
+{{if .Run}}
+{{with .Run}}
+<section class="panel">
+  <div class="panel-head">
+    <h2>{{if .Name}}{{.Name}}{{else}}{{.ID}}{{end}}</h2>
+    <span class="pill">{{.Status}}</span>
+  </div>
+  <div class="op-status-grid">
+    <div class="op-stat"><span class="op-stat-label">Run id</span><code>{{.ID}}</code></div>
+    <div class="op-stat"><span class="op-stat-label">Experiment</span><span>{{if .ExperimentID}}{{.ExperimentID}}{{else}}—{{end}}</span></div>
+    <div class="op-stat"><span class="op-stat-label">Started</span><span>{{if .StartTime}}{{relTime .StartTime}}{{else}}—{{end}}</span></div>
+    <div class="op-stat"><span class="op-stat-label">Finished</span><span>{{if .EndTime}}{{relTime .EndTime}}{{else}}running{{end}}</span></div>
+    <div class="op-stat"><span class="op-stat-label">Artifacts</span><code>{{.ArtifactURI}}</code></div>
+    <div class="op-stat"><span class="op-stat-label">MLflow</span><a href="{{$.Data.RunURL}}" target="_blank" rel="noopener noreferrer">open run ↗</a></div>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>Hyperparameters</h2><span class="pill">{{len .Params}}</span></div>
+  {{if .Params}}
+  <div class="table-wrap">
+  <table class="data-table"><thead><tr><th>Parameter</th><th>Value</th></tr></thead>
+    <tbody>{{range .Params}}<tr><td><code>{{.Key}}</code></td><td>{{.Value}}</td></tr>{{end}}</tbody>
+  </table>
+  </div>
+  {{else}}<p class="muted">No parameters logged.</p>{{end}}
+  {{if .Tags}}
+  <p class="muted small">Tags: {{range .Tags}}<span class="badge">{{.Key}}={{.Value}}</span> {{end}}</p>
+  {{end}}
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>Metrics</h2><span class="pill">{{len .Metrics}}</span></div>
+  {{if .Metrics}}
+  <div class="table-wrap">
+  <table class="data-table"><thead><tr><th>Metric</th><th>Latest</th><th>Steps</th></tr></thead>
+    <tbody>
+    {{$run := .}}
+    {{range .Metrics}}
+    <tr><td><code>{{.Key}}</code></td><td>{{$run.MetricValue .Key}}</td><td>{{.Step}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}<p class="muted">No metrics logged yet.</p>{{end}}
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>Model artifacts</h2><span class="pill">{{len $.Data.Artifacts}}</span></div>
+  {{if $.Data.Artifacts}}
+  <ul class="artifact-list">
+    {{range $.Data.Artifacts}}
+    <li>
+      {{if .IsDir}}<span class="badge">dir</span> <code>{{.Path}}</code>
+      {{else}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">⤓ {{.Path}}</a> <span class="muted small">{{.FileSize}} B</span>{{end}}
+    </li>
+    {{end}}
+  </ul>
+  {{else}}<p class="muted">No artifacts at the run root.</p>{{end}}
+</section>
+{{end}}
+{{else}}
+<section class="panel">
+  <div class="panel-head"><h2>Recent runs</h2><span class="pill">{{len .Runs}}</span></div>
+  {{if .Runs}}
+  <div class="table-wrap">
+  <table class="data-table">
+    <thead><tr><th>Run</th><th>Status</th><th>Epochs</th><th>LR</th><th>Train loss</th><th>Val / test acc</th><th>Started</th></tr></thead>
+    <tbody>
+    {{range .Runs}}
+    <tr>
+      <td><a href="/mlflow?run={{.ID}}">{{if .Name}}{{.Name}}{{else}}{{.ID}}{{end}}</a></td>
+      <td><span class="job-status {{lower .Status}}">{{.Status}}</span></td>
+      <td>{{mlflowParam . "epochs"}}</td>
+      <td>{{mlflowParam . "learning_rate"}}</td>
+      <td>{{mlflowMetric . "train_loss"}}</td>
+      <td>{{mlflowMetric . "val_acc"}}</td>
+      <td>{{if .StartTime}}{{relTime .StartTime}}{{else}}—{{end}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+  <p class="muted">No runs found. Train a job with MLflow tracking enabled, or check <code>BOARD_LINK_MLFLOW</code>.</p>
+  {{end}}
+</section>
+{{end}}
+{{end}}
+{{end}}
