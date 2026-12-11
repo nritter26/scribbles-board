@@ -19,12 +19,16 @@ import (
 	"time"
 )
 
-// Job is the subset of a Scribbles job the board renders.
+// Job is the subset of a Scribbles job the board renders. It decodes both the
+// real API shape (job_id, job_status, config.type, requirements) and the older
+// event shape (id, status, type, accelerator), so webhook payloads from a
+// future events outbox still apply.
 type Job struct {
 	ID              int64              `json:"id"`
 	Type            string             `json:"type"`
 	Status          string             `json:"status"`
 	Attempt         int                `json:"attempt"`
+	MaxAttempts     int                `json:"max_attempts"`
 	WorkerID        string             `json:"worker_id"`
 	Accelerator     string             `json:"accelerator"`
 	GroupID         string             `json:"group_id"`
@@ -34,6 +38,9 @@ type Job struct {
 	MLFlowRunID     string             `json:"mlflow_run_id"`
 	GitCommit       string             `json:"git_commit"`
 	Seed            string             `json:"seed"`
+	Error           string             `json:"error"`
+	ExecutionTarget string             `json:"execution_target"`
+	Requirements    map[string]any     `json:"requirements"`
 	StartedAt       string             `json:"started_at"`
 	FinishedAt      string             `json:"finished_at"`
 	DurationSeconds float64            `json:"duration_seconds"`
@@ -46,7 +53,94 @@ type Job struct {
 	UpdatedAt       string             `json:"updated_at"`
 }
 
-// Worker is a fleet heartbeat.
+// UnmarshalJSON accepts the API shape and the legacy event shape. Timestamps
+// are normalized to RFC3339 because the API includes microseconds.
+func (j *Job) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		ID              int64              `json:"id"`
+		JobID           int64              `json:"job_id"`
+		Type            string             `json:"type"`
+		Status          string             `json:"status"`
+		JobStatus       string             `json:"job_status"`
+		Attempt         int                `json:"attempt"`
+		MaxAttempts     int                `json:"max_attempts"`
+		WorkerID        string             `json:"worker_id"`
+		Accelerator     string             `json:"accelerator"`
+		GroupID         string             `json:"group_id"`
+		GroupName       string             `json:"group_name"`
+		Title           string             `json:"title"`
+		RetryScheduled  bool               `json:"retry_scheduled"`
+		MLFlowRunID     string             `json:"mlflow_run_id"`
+		GitCommit       string             `json:"git_commit"`
+		Seed            string             `json:"seed"`
+		Error           string             `json:"error"`
+		ExecutionTarget string             `json:"execution_target"`
+		Requirements    map[string]any     `json:"requirements"`
+		StartedAt       string             `json:"started_at"`
+		FinishedAt      string             `json:"finished_at"`
+		DurationSeconds float64            `json:"duration_seconds"`
+		Hardware        string             `json:"hardware"`
+		Metrics         map[string]float64 `json:"metrics"`
+		ConfigSummary   string             `json:"config_summary"`
+		Config          map[string]any     `json:"config"`
+		Tags            []string           `json:"tags"`
+		CreatedAt       string             `json:"created_at"`
+		UpdatedAt       string             `json:"updated_at"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*j = Job{
+		ID: raw.ID, Type: raw.Type, Status: raw.Status, Attempt: raw.Attempt,
+		MaxAttempts: raw.MaxAttempts, WorkerID: raw.WorkerID, Accelerator: raw.Accelerator,
+		GroupID: raw.GroupID, GroupName: raw.GroupName, Title: raw.Title,
+		RetryScheduled: raw.RetryScheduled, MLFlowRunID: raw.MLFlowRunID,
+		GitCommit: raw.GitCommit, Seed: raw.Seed, Error: raw.Error,
+		ExecutionTarget: raw.ExecutionTarget, Requirements: raw.Requirements,
+		StartedAt: normalizeTime(raw.StartedAt), FinishedAt: normalizeTime(raw.FinishedAt),
+		DurationSeconds: raw.DurationSeconds, Hardware: raw.Hardware,
+		Metrics: raw.Metrics, ConfigSummary: raw.ConfigSummary, Config: raw.Config,
+		Tags: raw.Tags, CreatedAt: normalizeTime(raw.CreatedAt), UpdatedAt: normalizeTime(raw.UpdatedAt),
+	}
+	if j.ID == 0 {
+		j.ID = raw.JobID
+	}
+	if j.Status == "" {
+		j.Status = raw.JobStatus
+	}
+	if j.Type == "" && j.Config != nil {
+		if v, ok := j.Config["type"].(string); ok {
+			j.Type = v
+		}
+	}
+	if j.Accelerator == "" && j.Requirements != nil {
+		if v, ok := j.Requirements["accelerator"].(string); ok {
+			j.Accelerator = v
+		}
+	}
+	if j.Metrics == nil {
+		j.Metrics = map[string]float64{}
+	}
+	if j.Status == "QUEUED" && j.Attempt > 0 && j.Attempt >= j.MaxAttempts {
+		j.RetryScheduled = false
+	}
+	return nil
+}
+
+func normalizeTime(v string) string {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return ""
+	}
+	if t, err := time.Parse(time.RFC3339Nano, v); err == nil {
+		return t.UTC().Format(time.RFC3339)
+	}
+	return v
+}
+
+// Worker is a fleet heartbeat. It decodes the real worker list shape
+// (worker_id, status, available_memory_mb, last_seen_at) and the legacy event
+// shape (id, online, job_slots, free_ram_mb, last_heartbeat).
 type Worker struct {
 	ID            string `json:"id"`
 	Online        bool   `json:"online"`
@@ -54,6 +148,64 @@ type Worker struct {
 	FreeRAMMB     int    `json:"free_ram_mb"`
 	FreeVRAMMB    int    `json:"free_vram_mb"`
 	LastHeartbeat string `json:"last_heartbeat"`
+	Platform      string `json:"platform"`
+	Architecture  string `json:"architecture"`
+	Runtime       string `json:"runtime"`
+	Status        string `json:"status"`
+}
+
+// UnmarshalJSON maps the worker API response onto the board's fleet fields.
+func (w *Worker) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		ID                string `json:"id"`
+		WorkerID          string `json:"worker_id"`
+		Online            *bool  `json:"online"`
+		JobSlots          int    `json:"job_slots"`
+		MaxConcurrentJobs int    `json:"max_concurrent_jobs"`
+		FreeRAMMB         int    `json:"free_ram_mb"`
+		AvailableMemoryMB int    `json:"available_memory_mb"`
+		FreeVRAMMB        int    `json:"free_vram_mb"`
+		AvailableVRAMMB   *int   `json:"available_vram_mb"`
+		LastHeartbeat     string `json:"last_heartbeat"`
+		LastSeenAt        string `json:"last_seen_at"`
+		Platform          string `json:"platform"`
+		Architecture      string `json:"architecture"`
+		Runtime           string `json:"runtime"`
+		Status            string `json:"status"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*w = Worker{
+		ID: raw.ID, JobSlots: raw.JobSlots, FreeRAMMB: raw.FreeRAMMB,
+		FreeVRAMMB: raw.FreeVRAMMB, LastHeartbeat: normalizeTime(raw.LastHeartbeat),
+		Platform: raw.Platform, Architecture: raw.Architecture, Runtime: raw.Runtime,
+		Status: raw.Status,
+	}
+	if w.ID == "" {
+		w.ID = raw.WorkerID
+	}
+	if raw.Online != nil {
+		w.Online = *raw.Online
+	} else {
+		w.Online = strings.EqualFold(raw.Status, "online")
+	}
+	if w.JobSlots == 0 {
+		w.JobSlots = raw.MaxConcurrentJobs
+	}
+	if w.FreeRAMMB == 0 {
+		w.FreeRAMMB = raw.AvailableMemoryMB
+	}
+	if w.FreeVRAMMB == 0 && raw.AvailableVRAMMB != nil {
+		w.FreeVRAMMB = *raw.AvailableVRAMMB
+	}
+	if w.LastHeartbeat == "" {
+		w.LastHeartbeat = normalizeTime(raw.LastSeenAt)
+	}
+	if w.Status == "" && w.Online {
+		w.Status = "online"
+	}
+	return nil
 }
 
 // Event is one ordered item from the Scribbles events outbox.
@@ -149,10 +301,10 @@ func (c *Client) Do(ctx context.Context, method, path string, body []byte) (Resp
 	}, nil
 }
 
-// Ping checks that the API answers a cheap request. It returns the status code
-// and the transport error, if any.
+// Ping checks that the API answers a cheap request. The API has no dedicated
+// health route, so the smallest job listing is used.
 func (c *Client) Ping(ctx context.Context) (int, error) {
-	resp, err := c.do(ctx, http.MethodGet, "/healthz", nil)
+	resp, err := c.do(ctx, http.MethodGet, "/jobs?limit=1", nil)
 	if err != nil {
 		return 0, err
 	}
@@ -175,11 +327,8 @@ func (c *Client) Events(ctx context.Context, after int64) ([]Event, error) {
 
 // Jobs fetches job rows, optionally only those updated after a timestamp.
 // It is the rebuild/backfill path when the event cursor is lost.
-func (c *Client) Jobs(ctx context.Context, updatedAfter string) ([]Job, error) {
-	path := "/jobs"
-	if updatedAfter != "" {
-		path += "?updated_after=" + url.QueryEscape(updatedAfter)
-	}
+func (c *Client) Jobs(ctx context.Context, _ string) ([]Job, error) {
+	path := "/jobs?limit=200"
 	var raw json.RawMessage
 	if err := c.decode(ctx, http.MethodGet, path, nil, &raw); err != nil {
 		return nil, err
@@ -193,6 +342,43 @@ func (c *Client) Jobs(ctx context.Context, updatedAfter string) ([]Job, error) {
 	var list []Job
 	if err := json.Unmarshal(raw, &list); err != nil {
 		return nil, fmt.Errorf("decode %s: %w", path, err)
+	}
+	return list, nil
+}
+
+// Workers lists the registered workers.
+func (c *Client) Workers(ctx context.Context) ([]Worker, error) {
+	var raw json.RawMessage
+	if err := c.decode(ctx, http.MethodGet, "/workers?limit=500", nil, &raw); err != nil {
+		return nil, err
+	}
+	var wrapped struct {
+		Workers []Worker `json:"workers"`
+	}
+	if err := json.Unmarshal(raw, &wrapped); err == nil && wrapped.Workers != nil {
+		return wrapped.Workers, nil
+	}
+	var list []Worker
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return nil, fmt.Errorf("decode /workers: %w", err)
+	}
+	return list, nil
+}
+
+// MetricPoint is one reported (key, step, value) sample.
+type MetricPoint struct {
+	Key   string  `json:"key"`
+	Step  int     `json:"step"`
+	Value float64 `json:"value"`
+}
+
+// Metrics reads the metric history for a job. The board keeps the latest value
+// per key; the full curve stays in the API and MLflow.
+func (c *Client) Metrics(ctx context.Context, jobID int64) ([]MetricPoint, error) {
+	var list []MetricPoint
+	path := fmt.Sprintf("/jobs/%d/metrics?limit=5000", jobID)
+	if err := c.decode(ctx, http.MethodGet, path, nil, &list); err != nil {
+		return nil, err
 	}
 	return list, nil
 }
