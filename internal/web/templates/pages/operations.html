@@ -47,7 +47,7 @@
     <summary>Submit a job on the Kubernetes path</summary>
     <form method="post" action="/jobs/submit" class="stack">
       <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
-      <input type="hidden" name="target" value="k8s">
+      <input type="hidden" name="target" value="kubernetes">
       <div class="form-row">
         <label>Job type <input name="template" list="k8s-job-types" value="mnist_mlp" required autocomplete="off"></label>
         <label>Title <input name="title" placeholder="mnist k8s" autocomplete="off"></label>
