@@ -9,9 +9,9 @@ type Param struct {
 	Name string
 }
 
-// Route describes one Scribbles Cloud API endpoint. The catalog is the list
-// rendered on the Operations page; it mirrors the public API documentation so
-// the board can fire every route instead of only the three job actions.
+// Route describes one Scribbles Cloud API endpoint. The catalog mirrors the
+// FastAPI routers in the Scribbles API exactly, so the board can fire every
+// route it exposes.
 type Route struct {
 	Group   string
 	Method  string
@@ -27,46 +27,42 @@ type Route struct {
 }
 
 // RouteGroups is the display order of the route groups.
-var RouteGroups = []string{"Jobs", "Workers", "Events", "Health", "Kubernetes"}
+var RouteGroups = []string{"Jobs", "Workers", "Kubernetes"}
 
 // Routes returns the full Scribbles API catalog.
 func Routes() []Route {
 	return []Route{
-		// Jobs.
-		{Group: "Jobs", Method: "GET", Path: "/jobs", Summary: "List jobs, optionally filtered with ?status=, ?updated_after= and ?group_id=."},
-		{Group: "Jobs", Method: "POST", Path: "/jobs", Summary: "Submit a job. Use execution_target to pick the pull-worker or Kubernetes path.",
-			Body: `{"type":"mnist_mlp","title":"mnist test","config":{"epochs":2,"batch_size":64,"learning_rate":0.001,"hidden_size":128},"execution_target":"pull"}`},
-		{Group: "Jobs", Method: "GET", Path: "/jobs/{job_id}", Summary: "Inspect one job, including its state and reported metrics.", Params: []Param{{Name: "job_id"}}},
-		{Group: "Jobs", Method: "POST", Path: "/jobs/{job_id}/cancel", Summary: "Cancel a queued or running job. Cancellation is terminal.", Body: `{}`, Params: []Param{{Name: "job_id"}}},
-		{Group: "Jobs", Method: "POST", Path: "/jobs/{job_id}/retry", Summary: "Queue a failed job for another attempt.", Body: `{}`, Params: []Param{{Name: "job_id"}}},
-		{Group: "Jobs", Method: "GET", Path: "/jobs/{job_id}/metrics", Summary: "Read the metric history reported for a job.", Params: []Param{{Name: "job_id"}}},
+		// Jobs. These routes are not token protected in the API.
+		{Group: "Jobs", Method: "GET", Path: "/jobs", Summary: "List jobs. Filters: job_status, limit (1-200), offset."},
+		{Group: "Jobs", Method: "POST", Path: "/jobs", Summary: "Submit a job. The workload type is inside config; requirements and execution_target are optional.",
+			Body: `{"config":{"type":"mnist_mlp","epochs":2,"batch_size":64,"learning_rate":0.001,"hidden_size":128},"requirements":{"accelerator":"cpu","min_memory_mb":512},"execution_target":"worker"}`},
+		{Group: "Jobs", Method: "GET", Path: "/jobs/{job_id}", Summary: "Inspect one job, including status, attempt, error and mlflow_run_id.", Params: []Param{{Name: "job_id"}}},
+		{Group: "Jobs", Method: "POST", Path: "/jobs/{job_id}/cancel", Summary: "Cancel a QUEUED or active job. Cancellation is terminal.", Params: []Param{{Name: "job_id"}}},
+		{Group: "Jobs", Method: "GET", Path: "/jobs/{job_id}/metrics", Summary: "Read the metric history. Filters: key, after_id, limit (1-5000).", Params: []Param{{Name: "job_id"}}},
 
-		// Workers.
-		{Group: "Workers", Method: "GET", Path: "/workers", Summary: "List every registered worker with its advertised capabilities."},
-		{Group: "Workers", Method: "POST", Path: "/workers/register", Summary: "Register a worker and advertise its capabilities.",
-			Body: `{"worker_id":"board-console","platform":"linux","architecture":"amd64","job_types":["fake"],"accelerators":["cpu"],"memory_mb":2048,"available_memory_mb":2048,"max_concurrent_jobs":1}`},
+		// Worker protocol. These routes require WORKER_TOKEN.
+		{Group: "Workers", Method: "GET", Path: "/workers", Summary: "List registered workers with platform, runtime, capabilities and status."},
+		{Group: "Workers", Method: "POST", Path: "/workers/register", Summary: "Register a worker and advertise its capabilities. Requires WORKER_TOKEN.",
+			Body: `{"worker_id":"board-console","platform":"linux","architecture":"amd64","runtime":"python","agent_version":"0.1","max_concurrent_jobs":1,"available_memory_mb":2048,"capabilities":{"job_types":["fake"],"accelerators":["cpu"]},"metadata":{}}`},
 		{Group: "Workers", Method: "GET", Path: "/workers/{worker_id}", Summary: "Inspect one worker.", Params: []Param{{Name: "worker_id"}}},
-		{Group: "Workers", Method: "POST", Path: "/workers/{worker_id}/heartbeat", Summary: "Send a heartbeat for a worker.", Body: `{}`, Params: []Param{{Name: "worker_id"}}},
-		{Group: "Workers", Method: "POST", Path: "/workers/{worker_id}/claim", Summary: "Claim the next compatible job for a worker.", Body: `{}`, Params: []Param{{Name: "worker_id"}}},
+		{Group: "Workers", Method: "POST", Path: "/workers/{worker_id}/heartbeat", Summary: "Send available memory and VRAM. 204 on success.",
+			Body: `{"available_memory_mb":2048,"available_vram_mb":0}`, Params: []Param{{Name: "worker_id"}}},
+		{Group: "Workers", Method: "POST", Path: "/workers/{worker_id}/claim", Summary: "Claim the next compatible job; 204 when the queue is empty.", Params: []Param{{Name: "worker_id"}}},
 		{Group: "Workers", Method: "GET", Path: "/workers/{worker_id}/jobs", Summary: "List the jobs assigned to a worker.", Params: []Param{{Name: "worker_id"}}},
-		{Group: "Workers", Method: "GET", Path: "/workers/{worker_id}/capacity", Summary: "Inspect job slots, memory and VRAM reservations and schedulable capacity.", Params: []Param{{Name: "worker_id"}}},
-		{Group: "Workers", Method: "GET", Path: "/workers/{worker_id}/jobs/{job_id}/status", Summary: "Ask for the scheduler state of one assigned job.", Params: []Param{{Name: "worker_id"}, {Name: "job_id"}}},
-		{Group: "Workers", Method: "POST", Path: "/workers/{worker_id}/jobs/{job_id}/metrics", Summary: "Report epoch or step metrics for a running job.",
-			Body:   `{"metrics":{"train_loss":1.09,"train_acc":0.78,"test_loss":1.08,"test_acc":0.79}}`,
+		{Group: "Workers", Method: "GET", Path: "/workers/{worker_id}/capacity", Summary: "Inspect job slots, memory/VRAM reservations and schedulable capacity.", Params: []Param{{Name: "worker_id"}}},
+		{Group: "Workers", Method: "GET", Path: "/workers/{worker_id}/jobs/{job_id}/status", Summary: "Read the scheduler state of one assigned job.", Params: []Param{{Name: "worker_id"}, {Name: "job_id"}}},
+		{Group: "Workers", Method: "POST", Path: "/workers/{worker_id}/jobs/{job_id}/metrics", Summary: "Report metric points for a running job. 204 on success.",
+			Body: `{"metrics":[{"key":"train_loss","step":1,"value":1.09},{"key":"train_acc","step":1,"value":0.78}]}`,
 			Params: []Param{{Name: "worker_id"}, {Name: "job_id"}}},
-		{Group: "Workers", Method: "POST", Path: "/workers/{worker_id}/jobs/{job_id}/complete", Summary: "Report a successful execution.", Body: `{}`, Params: []Param{{Name: "worker_id"}, {Name: "job_id"}}},
-		{Group: "Workers", Method: "POST", Path: "/workers/{worker_id}/jobs/{job_id}/fail", Summary: "Report a failed execution so the retry policy applies.",
+		{Group: "Workers", Method: "POST", Path: "/workers/{worker_id}/jobs/{job_id}/complete", Summary: "Report a successful execution.", Params: []Param{{Name: "worker_id"}, {Name: "job_id"}}},
+		{Group: "Workers", Method: "POST", Path: "/workers/{worker_id}/jobs/{job_id}/fail", Summary: "Report a failure; the retry policy applies.",
 			Body: `{"error":"worker stopped"}`, Params: []Param{{Name: "worker_id"}, {Name: "job_id"}}},
 
-		// Events and health.
-		{Group: "Events", Method: "GET", Path: "/events", Summary: "Read the ordered event outbox after a cursor (?after=)."},
-		{Group: "Health", Method: "GET", Path: "/healthz", Summary: "Check that the Scribbles API is reachable."},
-
 		// Kubernetes execution path.
-		{Group: "Kubernetes", Method: "GET", Path: "/jobs", Summary: "Controller-submitted jobs carry SUBMITTING while resources are created; filter the list to see them.", K8s: true},
+		{Group: "Kubernetes", Method: "GET", Path: "/jobs", Summary: "Controller jobs appear as SUBMITTING while resources are created. Filter with job_status=SUBMITTING.", K8s: true},
 		{Group: "Kubernetes", Method: "POST", Path: "/jobs", Summary: "Submit a Kubernetes job: the controller claims it and creates a Kubernetes Job.", K8s: true,
-			Body: `{"type":"mnist_mlp","title":"mnist k8s","execution_target":"k8s","requirements":{"accelerator":"cuda","min_vram_mb":512},"config":{"epochs":2,"batch_size":64,"learning_rate":0.001,"hidden_size":128}}`},
-		{Group: "Kubernetes", Method: "POST", Path: "/jobs/{job_id}/cancel", Summary: "Cancel a Kubernetes job; the reconciler removes its resources.", Body: `{}`, K8s: true, Params: []Param{{Name: "job_id"}}},
+			Body: `{"config":{"type":"mnist_mlp","epochs":2,"batch_size":64,"learning_rate":0.001,"hidden_size":128},"requirements":{"accelerator":"cuda","min_vram_mb":512},"execution_target":"kubernetes"}`},
+		{Group: "Kubernetes", Method: "POST", Path: "/jobs/{job_id}/cancel", Summary: "Cancel a Kubernetes job; the reconciler removes its resources.", K8s: true, Params: []Param{{Name: "job_id"}}},
 	}
 }
 
@@ -107,7 +103,7 @@ func pathEscape(v string) string {
 	// Workers and jobs are simple identifiers; escape everything that would
 	// change the meaning of the path.
 	replacer := strings.NewReplacer(
-		"/", "%2F", "?", "%3F", "#", "%23", " ", "%20", "%", "%25",
+		"%", "%25", "/", "%2F", "?", "%3F", "#", "%23", " ", "%20",
 	)
 	return replacer.Replace(v)
 }

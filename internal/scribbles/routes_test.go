@@ -11,7 +11,7 @@ import (
 
 func TestRoutesCatalogCoversTheAPI(t *testing.T) {
 	routes := Routes()
-	if len(routes) < 20 {
+	if len(routes) < 18 {
 		t.Fatalf("routes = %d, want the full documented API", len(routes))
 	}
 	seen := map[string]bool{}
@@ -24,7 +24,7 @@ func TestRoutesCatalogCoversTheAPI(t *testing.T) {
 		}
 		seen[r.Group] = true
 	}
-	for _, group := range []string{"Jobs", "Workers", "Events", "Health", "Kubernetes"} {
+	for _, group := range []string{"Jobs", "Workers", "Kubernetes"} {
 		if !seen[group] {
 			t.Errorf("missing group %q", group)
 		}
@@ -89,10 +89,11 @@ func TestDoReturnsNon2xxAsData(t *testing.T) {
 
 func TestPing(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/healthz" {
-			t.Errorf("path = %q", r.URL.Path)
+		// The API has no health route; a minimal job listing is the probe.
+		if r.URL.Path != "/jobs" || r.URL.Query().Get("limit") != "1" {
+			t.Errorf("path = %q limit = %q", r.URL.Path, r.URL.Query().Get("limit"))
 		}
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
+		_, _ = w.Write([]byte(`[]`))
 	}))
 	defer srv.Close()
 	status, err := NewClient(srv.URL, "").Ping(t.Context())
