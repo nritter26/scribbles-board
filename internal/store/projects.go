@@ -3,25 +3,38 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 )
 
+// ProjectLink is an external shortcut shown with a project.
+type ProjectLink struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
+
 // Project is a board with a short key used for item numbers.
 type Project struct {
-	ID             int64  `json:"id"`
-	Key            string `json:"key"`
-	Name           string `json:"name"`
-	Description    string `json:"description"`
-	GitHubRepoID   *int64 `json:"github_repo_id"`
-	GitHubFullName string `json:"github_full_name"`
-	GitHubHTMLURL  string `json:"github_html_url"`
-	NextItemNumber int64  `json:"next_item_number"`
-	Archived       bool   `json:"archived"`
-	CreatedAt      string `json:"created_at"`
-	UpdatedAt      string `json:"updated_at"`
+	ID             int64         `json:"id"`
+	Key            string        `json:"key"`
+	Name           string        `json:"name"`
+	Description    string        `json:"description"`
+	Icon           string        `json:"icon"`
+	Color          string        `json:"color"`
+	BannerURL      string        `json:"banner_url"`
+	Links          []ProjectLink `json:"links"`
+	Position       float64       `json:"position"`
+	GitHubRepoID   *int64        `json:"github_repo_id"`
+	GitHubFullName string        `json:"github_full_name"`
+	GitHubHTMLURL  string        `json:"github_html_url"`
+	NextItemNumber int64         `json:"next_item_number"`
+	Archived       bool          `json:"archived"`
+	CreatedAt      string        `json:"created_at"`
+	UpdatedAt      string        `json:"updated_at"`
 }
 
 // State is a kanban column.
@@ -43,7 +56,7 @@ func normalizeKey(key string) (string, error) {
 	return k, nil
 }
 
-const projectCols = `id,key,name,description,github_repo_id,github_full_name,github_html_url,next_item_number,archived,created_at,updated_at`
+const projectCols = `id,key,name,description,icon,color,banner_url,links,position,github_repo_id,github_full_name,github_html_url,next_item_number,archived,created_at,updated_at`
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -53,14 +66,47 @@ func scanProject(sc rowScanner) (Project, error) {
 	var p Project
 	var repoID sql.NullInt64
 	var fullName, htmlURL sql.NullString
-	err := sc.Scan(&p.ID, &p.Key, &p.Name, &p.Description, &repoID, &fullName, &htmlURL,
+	var links string
+	err := sc.Scan(&p.ID, &p.Key, &p.Name, &p.Description, &p.Icon, &p.Color,
+		&p.BannerURL, &links, &p.Position, &repoID, &fullName, &htmlURL,
 		&p.NextItemNumber, &p.Archived, &p.CreatedAt, &p.UpdatedAt)
 	if repoID.Valid {
 		p.GitHubRepoID = &repoID.Int64
 	}
 	p.GitHubFullName = fullName.String
 	p.GitHubHTMLURL = htmlURL.String
+	p.Links = ParseProjectLinks(links)
 	return p, err
+}
+
+// ParseProjectLinks decodes the stored links JSON, dropping anything that is
+// not an absolute http(s) URL so a bad value can never reach a template.
+func ParseProjectLinks(raw string) []ProjectLink {
+	var links []ProjectLink
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	if err := json.Unmarshal([]byte(raw), &links); err != nil {
+		return nil
+	}
+	out := make([]ProjectLink, 0, len(links))
+	for _, l := range links {
+		l.Label = strings.TrimSpace(l.Label)
+		l.URL = strings.TrimSpace(l.URL)
+		if l.URL == "" || !validExternalURL(l.URL) {
+			continue
+		}
+		if l.Label == "" {
+			l.Label = l.URL
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+func validExternalURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
 // CreateProject creates a project and its four default states atomically.
@@ -79,9 +125,13 @@ func (s *Store) CreateProject(ctx context.Context, key, name, description string
 		return Project{}, err
 	}
 	defer tx.Rollback()
+	var maxPos sql.NullFloat64
+	if err := tx.QueryRowContext(ctx, `SELECT MAX(position) FROM projects`).Scan(&maxPos); err != nil {
+		return Project{}, err
+	}
 	res, err := tx.ExecContext(ctx,
-		`INSERT INTO projects(key,name,description,created_at,updated_at) VALUES(?,?,?,?,?)`,
-		k, name, description, now, now)
+		`INSERT INTO projects(key,name,description,position,created_at,updated_at) VALUES(?,?,?,?,?,?)`,
+		k, name, description, maxPos.Float64+1000, now, now)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return Project{}, fmt.Errorf("project key %s already exists", k)
@@ -136,7 +186,7 @@ func (s *Store) ListProjects(ctx context.Context, includeArchived bool) ([]Proje
 	if !includeArchived {
 		q += ` WHERE archived = 0`
 	}
-	q += ` ORDER BY lower(name)`
+	q += ` ORDER BY position, lower(name)`
 	rows, err := s.R.QueryContext(ctx, q)
 	if err != nil {
 		return nil, err
@@ -170,6 +220,97 @@ func (s *Store) UpdateProject(ctx context.Context, id int64, name, description s
 		return ErrNotFound
 	}
 	return nil
+}
+
+// ProjectBranding is the editable presentation of a project.
+type ProjectBranding struct {
+	Name        string
+	Description string
+	Icon        string
+	Color       string
+	BannerURL   string
+	Links       []ProjectLink
+}
+
+// SetProjectBranding saves the presentation fields. Links are stored as JSON
+// after filtering to absolute http(s) URLs.
+func (s *Store) SetProjectBranding(ctx context.Context, id int64, b ProjectBranding) error {
+	b.Name = strings.TrimSpace(b.Name)
+	if b.Name == "" {
+		return errors.New("name is required")
+	}
+	b.Icon = strings.TrimSpace(b.Icon)
+	if len([]rune(b.Icon)) > 8 {
+		b.Icon = string([]rune(b.Icon)[:8])
+	}
+	if b.Color != "" && !validHexColor(b.Color) {
+		b.Color = ""
+	}
+	links := b.Links
+	if links == nil {
+		links = []ProjectLink{}
+	}
+	filtered := make([]ProjectLink, 0, len(links))
+	for _, l := range links {
+		l.Label = strings.TrimSpace(l.Label)
+		l.URL = strings.TrimSpace(l.URL)
+		if l.URL == "" || !validExternalURL(l.URL) {
+			continue
+		}
+		if l.Label == "" {
+			l.Label = l.URL
+		}
+		filtered = append(filtered, l)
+	}
+	raw, err := json.Marshal(filtered)
+	if err != nil {
+		return err
+	}
+	res, err := s.W.ExecContext(ctx,
+		`UPDATE projects SET name = ?, description = ?, icon = ?, color = ?, banner_url = ?, links = ?, updated_at = ?
+		 WHERE id = ?`,
+		b.Name, b.Description, b.Icon, b.Color, strings.TrimSpace(b.BannerURL), string(raw), Now(), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetProjectPositions stores a manual dashboard order. Unknown ids are
+// ignored by the UPDATE.
+func (s *Store) SetProjectPositions(ctx context.Context, ids []int64) error {
+	if len(ids) == 0 {
+		return errors.New("no projects given")
+	}
+	tx, err := s.W.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := Now()
+	for i, id := range ids {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE projects SET position = ?, updated_at = ? WHERE id = ?`,
+			float64(i+1)*1000, now, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func validHexColor(v string) bool {
+	if len(v) != 7 || v[0] != '#' {
+		return false
+	}
+	for _, c := range v[1:] {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 // SetArchived archives or unarchives a project.
