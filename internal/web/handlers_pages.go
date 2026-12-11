@@ -473,7 +473,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		NtfyEnabled: ns.NtfyEnabled, NtfyURL: ns.NtfyURL, NtfyTopic: ns.NtfyTopic,
 		NtfyReady: ns.NtfyReady(), NtfySubscribe: ns.NtfySubscribe,
 		TelegramEnabled: ns.TelegramEnabled,
-		TelegramChatID: ns.TelegramChatID, TelegramTokenMasked: notify.MaskSecret(ns.TelegramToken),
+		TelegramChatID:  ns.TelegramChatID, TelegramTokenMasked: notify.MaskSecret(ns.TelegramToken),
 		TelegramReady: ns.TelegramReady(),
 	}
 	for _, kind := range notify.DefaultEventKinds {

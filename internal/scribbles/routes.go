@@ -52,7 +52,7 @@ func Routes() []Route {
 		{Group: "Workers", Method: "GET", Path: "/workers/{worker_id}/capacity", Summary: "Inspect job slots, memory/VRAM reservations and schedulable capacity.", Params: []Param{{Name: "worker_id"}}},
 		{Group: "Workers", Method: "GET", Path: "/workers/{worker_id}/jobs/{job_id}/status", Summary: "Read the scheduler state of one assigned job.", Params: []Param{{Name: "worker_id"}, {Name: "job_id"}}},
 		{Group: "Workers", Method: "POST", Path: "/workers/{worker_id}/jobs/{job_id}/metrics", Summary: "Report metric points for a running job. 204 on success.",
-			Body: `{"metrics":[{"key":"train_loss","step":1,"value":1.09},{"key":"train_acc","step":1,"value":0.78}]}`,
+			Body:   `{"metrics":[{"key":"train_loss","step":1,"value":1.09},{"key":"train_acc","step":1,"value":0.78}]}`,
 			Params: []Param{{Name: "worker_id"}, {Name: "job_id"}}},
 		{Group: "Workers", Method: "POST", Path: "/workers/{worker_id}/jobs/{job_id}/complete", Summary: "Report a successful execution.", Params: []Param{{Name: "worker_id"}, {Name: "job_id"}}},
 		{Group: "Workers", Method: "POST", Path: "/workers/{worker_id}/jobs/{job_id}/fail", Summary: "Report a failure; the retry policy applies.",
