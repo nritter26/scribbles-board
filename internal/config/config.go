@@ -2,6 +2,7 @@
 package config
 
 import (
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -22,6 +23,11 @@ type Config struct {
 	S3SecretKey string
 
 	GitHubToken string
+
+	// External shortcuts shown in the sidebar. They are ordinary links, not
+	// integrations, so they only need to be valid http(s) URLs.
+	HubURL       string
+	ScribblesURL string
 
 	MaxUploadMB int64
 
@@ -44,6 +50,8 @@ func Load() Config {
 		S3AccessKey:  os.Getenv("S3_ACCESS_KEY"),
 		S3SecretKey:  os.Getenv("S3_SECRET_KEY"),
 		GitHubToken:  os.Getenv("GITHUB_TOKEN"),
+		HubURL:       externalURL("BOARD_HUB_URL", "http://192.168.1.121:9088/hub"),
+		ScribblesURL: externalURL("BOARD_SCRIBBLES_URL", "http://192.168.1.121:8181/main"),
 		NtfyURL:      os.Getenv("NTFY_URL"),
 		NtfyTopic:    os.Getenv("NTFY_TOPIC"),
 	}
@@ -82,4 +90,18 @@ func env(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// externalURL reads an http(s) link from the environment. Anything else is
+// ignored so a malformed value (or a javascript: URL) cannot reach a template.
+func externalURL(key, def string) string {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return def
+	}
+	u, err := url.Parse(v)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return def
+	}
+	return v
 }
