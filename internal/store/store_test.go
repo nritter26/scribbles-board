@@ -270,3 +270,77 @@ func TestNotificationStoreIsIdempotent(t *testing.T) {
 		t.Fatalf("after clear = %d", len(list))
 	}
 }
+
+func TestProjectBrandingLinksAndOrder(t *testing.T) {
+	s, closeFn := testStore(t)
+	defer closeFn()
+	ctx := context.Background()
+
+	first, err := s.CreateProject(ctx, "one", "One", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.CreateProject(ctx, "two", "Two", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Position == 0 || second.Position <= first.Position {
+		t.Fatalf("positions = %v/%v, want increasing", first.Position, second.Position)
+	}
+
+	err = s.SetProjectBranding(ctx, first.ID, ProjectBranding{
+		Name: "One", Description: "d", Icon: "🚀🚀🚀🚀🚀🚀🚀🚀🚀", Color: "#12ab34",
+		BannerURL: "/files/abc",
+		Links: []ProjectLink{
+			{Label: "Docs", URL: "https://docs.example.test"},
+			{Label: "", URL: "http://grafana.test:3000"},
+			{Label: "bad", URL: "javascript:alert(1)"},
+			{Label: "empty", URL: ""},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetProject(ctx, first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Icon != "🚀🚀🚀🚀🚀🚀🚀🚀" {
+		t.Errorf("icon = %q, want 8 runes", got.Icon)
+	}
+	if got.Color != "#12ab34" || got.BannerURL != "/files/abc" {
+		t.Errorf("branding = %+v", got)
+	}
+	if len(got.Links) != 2 {
+		t.Fatalf("links = %+v, want the two http(s) links", got.Links)
+	}
+	if got.Links[1].Label != "http://grafana.test:3000" {
+		t.Errorf("missing label fallback: %+v", got.Links[1])
+	}
+
+	// Invalid colors are dropped instead of stored.
+	if err := s.SetProjectBranding(ctx, first.ID, ProjectBranding{Name: "One", Color: "red"}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.GetProject(ctx, first.ID)
+	if got.Color != "" {
+		t.Errorf("invalid color kept: %q", got.Color)
+	}
+
+	if err := s.SetProjectPositions(ctx, []int64{second.ID, first.ID}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.ListProjects(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || list[0].ID != second.ID || list[1].ID != first.ID {
+		t.Fatalf("order = %+v", list)
+	}
+	if got.Position == 0 {
+		t.Fatal("position must be set")
+	}
+	if err := s.SetProjectPositions(ctx, nil); err == nil {
+		t.Fatal("empty order should be rejected")
+	}
+}
