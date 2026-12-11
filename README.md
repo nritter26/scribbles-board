@@ -29,9 +29,9 @@ Go binary ── SQLite (WAL) ── Litestream ── Silo bucket `board-backup
    |
    ├── Silo S3 bucket `board-uploads` (images, pdf)
    ├── GitHub REST API (read-only, 10 min cache)
-   ├── Scribbles API  ── GET /events, POST /jobs/{id}/cancel|retry, POST /jobs
-   ├── :8181 webhook listener  ◀── signed POST /hooks/scribbles
-   ├── MLflow / Grafana / Loki links (URL templates)
+   ├── Scribbles API  ── GET /jobs + /workers, POST /jobs, cancel, metrics
+   ├── :8181 webhook listener  ◀── optional external signed POST
+   ├── MLflow, Loki, Prometheus and ntfy/Telegram integrations
    └── embedded templates + static assets
 ```
 
@@ -317,7 +317,10 @@ external senders, but nothing in the Scribbles API posts to it.
 
 Job responses use `job_id`, `job_status`, `config` (with the workload type in
 `config.type`), `execution_target` (`worker` or `kubernetes`), `requirements`,
-`attempt`, `max_attempts`, `worker_id`, `error` and `mlflow_run_id`. Workers use
+`error`, `mlflow_run_id` and the created/started/updated/finished timestamps.
+The database also tracks attempt, worker and group, but the response model does
+not expose them yet: the board keeps values it learned from a submission or a
+webhook instead of clearing them, and leaves the badges empty otherwise. Workers use
 `worker_id`, `platform`, `architecture`, `runtime`, `agent_version`,
 `max_concurrent_jobs`, `available_memory_mb`, `capabilities`, `metadata`,
 `status` and `last_seen_at`. Worker routes require `WORKER_TOKEN`;
@@ -331,8 +334,7 @@ Job responses use `job_id`, `job_status`, `config` (with the workload type in
 | `SUBMITTING` | In Progress | Kubernetes path |
 | `RUNNING` | In Progress | Worker, accelerator and attempt badges |
 | `SUCCEEDED` | Done | Final metrics saved in `run_snapshots` |
-| `FAILED` with retry left | In Progress | Badge: `retry scheduled` |
-| `FAILED` terminal | **Needs attention** | Labeled `failed`; notification |
+| `FAILED` | **Needs attention** | Labeled `failed`; notification; Retry resubmits |
 | `CANCELLED` | Done | Labeled `cancelled` |
 
 The project (`ML` by default) is created with a **Needs attention** column on
