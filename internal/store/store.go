@@ -116,6 +116,45 @@ func (s *Store) CreateLabel(ctx context.Context, name, color string) (Label, err
 	return l, err
 }
 
+// UpdateLabel renames and recolors an existing label. The name must stay
+// unique across the board.
+func (s *Store) UpdateLabel(ctx context.Context, id int64, name, color string) (Label, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return Label{}, errors.New("label name is required")
+	}
+	if color == "" {
+		color = "#888888"
+	}
+	res, err := s.W.ExecContext(ctx,
+		`UPDATE labels SET name = ?, color = ? WHERE id = ?`, name, color, id)
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return Label{}, errors.New("a label with that name already exists")
+		}
+		return Label{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Label{}, ErrNotFound
+	}
+	var l Label
+	err = s.R.QueryRowContext(ctx, `SELECT id,name,color FROM labels WHERE id = ?`, id).
+		Scan(&l.ID, &l.Name, &l.Color)
+	return l, err
+}
+
+// DeleteLabel removes a label and its item attachments.
+func (s *Store) DeleteLabel(ctx context.Context, id int64) error {
+	res, err := s.W.ExecContext(ctx, `DELETE FROM labels WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // SetItemLabels replaces the labels attached to an item.
 func (s *Store) SetItemLabels(ctx context.Context, itemID int64, labelIDs []int64) error {
 	tx, err := s.W.BeginTx(ctx, nil)

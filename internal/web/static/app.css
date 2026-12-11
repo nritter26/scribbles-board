@@ -781,3 +781,16 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(3px); 
 .op-method.delete { color: #ff6b81; }
 .op-params label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.75rem; color: var(--muted); }
 .op-route-actions { display: flex; justify-content: flex-end; }
+
+/* ---------- settings: labels and notifications ---------- */
+.label-editor { display: flex; flex-direction: column; gap: 0.4rem; }
+.label-row { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; padding: 0.35rem 0; border-bottom: 1px solid var(--border); }
+.label-row:last-child { border-bottom: 0; }
+.label-edit-form { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.label-edit-form input[name="name"] { max-width: 180px; }
+.notify-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0.9rem; }
+.notify-card { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0.9rem; background: var(--surface2); }
+.notify-head { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
+.notify-head h3 { margin: 0; }
+.notify-events { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0.55rem 0.7rem; display: flex; flex-direction: column; gap: 0.3rem; margin: 0; }
+.notify-events legend { color: var(--muted); font-size: 0.75rem; padding: 0 0.25rem; }

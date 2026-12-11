@@ -813,3 +813,35 @@ func (s *Server) setSession(w http.ResponseWriter, r *http.Request, sess auth.Se
 func (s *Server) clearSession(w http.ResponseWriter) {
 	auth.ClearCookie(w)
 }
+
+// handleLabelUpdate renames or recolors a label from the settings editor.
+func (s *Server) handleLabelUpdate(w http.ResponseWriter, r *http.Request) {
+	id, ok := paramInt(r, "id")
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.errorRedirect(w, r, "/settings", err)
+		return
+	}
+	if _, err := s.store.UpdateLabel(r.Context(), id, r.PostFormValue("name"), r.PostFormValue("color")); err != nil {
+		s.errorRedirect(w, r, "/settings", err)
+		return
+	}
+	s.flashRedirect(w, r, "/settings", "Label updated")
+}
+
+// handleLabelDelete removes a label and detaches it from every item.
+func (s *Server) handleLabelDelete(w http.ResponseWriter, r *http.Request) {
+	id, ok := paramInt(r, "id")
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	if err := s.store.DeleteLabel(r.Context(), id); err != nil {
+		s.errorRedirect(w, r, "/settings", err)
+		return
+	}
+	s.flashRedirect(w, r, "/settings", "Label deleted")
+}

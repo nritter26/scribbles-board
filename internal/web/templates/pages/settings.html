@@ -50,17 +50,89 @@
 
 <section class="panel">
   <div class="panel-head"><h2>Labels</h2><span class="pill">{{len .Labels}}</span></div>
-  <p class="muted">Labels are shared across projects and can be attached to items from the item editor.</p>
-  <div class="labels">
-    {{range .Labels}}<span class="label" style="--label:{{.Color}}">{{.Name}}</span>{{end}}
-    {{if not .Labels}}<span class="muted small">No labels yet.</span>{{end}}
+  <p class="muted">Labels are shared across projects and can be attached to items from the item editor. Rename or recolor one here, or delete it; deleting detaches it from every item.</p>
+  {{if .Labels}}
+  <div class="label-editor">
+    {{range .Labels}}
+    <div class="label-row">
+      <span class="label" style="--label:{{.Color}}">{{.Name}}</span>
+      <form method="post" action="/labels/{{.ID}}" class="label-edit-form">
+        <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+        <input name="name" value="{{.Name}}" required autocomplete="off" aria-label="Label name">
+        <input type="color" name="color" value="{{.Color}}" aria-label="Label color">
+        <button class="btn small" type="submit">Save</button>
+      </form>
+      <form method="post" action="/labels/{{.ID}}/delete" onsubmit="return confirm('Delete this label? It will be removed from every item.')">
+        <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+        <button class="btn small ghost danger" type="submit">Delete</button>
+      </form>
+    </div>
+    {{end}}
   </div>
+  {{else}}
+  <p class="muted small">No labels yet.</p>
+  {{end}}
   <form method="post" action="/labels" class="form-row" style="margin-top:0.8rem">
     <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
     <label class="grow">Name <input name="name" placeholder="bug" required autocomplete="off"></label>
     <label>Color <input type="color" name="color" value="#E5374B"></label>
     <div><button class="btn primary" type="submit">Add label</button></div>
   </form>
+</section>
+
+<section class="panel" id="notifications">
+  <div class="panel-head"><h2>Notifications</h2><span class="pill">{{if .Notifications.NtfyEnabled}}ntfy on{{end}}{{if .Notifications.TelegramEnabled}}{{if .Notifications.NtfyEnabled}} · {{end}}telegram on{{end}}{{if and (not .Notifications.NtfyEnabled) (not .Notifications.TelegramEnabled)}}all off{{end}}</span></div>
+  <p class="muted">Both channels are optional and off by default. Changes apply immediately; no restart is needed. The Telegram bot sends a message when a training run finishes.</p>
+
+  <div class="notify-grid">
+    <form method="post" action="/settings/notifications" class="notify-card stack">
+      <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+      <input type="hidden" name="channel" value="ntfy">
+      <div class="notify-head">
+        <h3>ntfy</h3>
+        <label class="check"><input type="checkbox" name="enabled" value="1" {{if .Notifications.NtfyEnabled}}checked{{end}}> Enabled</label>
+      </div>
+      <p class="muted small">Publish to a self-hosted ntfy server, for example the hosted instance on port 8091.</p>
+      <label>Server URL <input name="ntfy_url" value="{{.Notifications.NtfyURL}}" placeholder="http://192.168.1.121:8091" autocomplete="off"></label>
+      <label>Topic <input name="ntfy_topic" value="{{.Notifications.NtfyTopic}}" placeholder="mallard-ai" autocomplete="off"></label>
+      <fieldset class="notify-events">
+        <legend>Notify on</legend>
+        {{range .Notifications.Events}}
+        <label class="check"><input type="checkbox" name="events" value="{{.Kind}}" {{if .Ntfy}}checked{{end}}> {{.Label}}</label>
+        {{end}}
+      </fieldset>
+      {{if not .Notifications.NtfyReady}}<p class="muted small">Set the server URL and topic before enabling.</p>{{end}}
+      <div class="row-actions">
+        <button class="btn primary small" type="submit">Save ntfy</button>
+        <button class="btn small ghost" type="submit" formaction="/settings/notifications/test">Send test</button>
+      </div>
+    </form>
+
+    <form method="post" action="/settings/notifications" class="notify-card stack">
+      <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+      <input type="hidden" name="channel" value="telegram">
+      <div class="notify-head">
+        <h3>Telegram bot</h3>
+        <label class="check"><input type="checkbox" name="enabled" value="1" {{if .Notifications.TelegramEnabled}}checked{{end}}> Enabled</label>
+      </div>
+      <p class="muted small">Create a bot with @BotFather, then paste its token and the chat id that should receive the message. In a group, add the bot first.</p>
+      <label>Bot token
+        <input name="telegram_token" type="password" value="" placeholder="{{if .Notifications.TelegramTokenMasked}}{{.Notifications.TelegramTokenMasked}}{{else}}123456789:AA…{{end}}" autocomplete="new-password">
+      </label>
+      <label>Chat id <input name="telegram_chat_id" value="{{.Notifications.TelegramChatID}}" placeholder="-100123456789" autocomplete="off"></label>
+      {{if .Notifications.TelegramTokenMasked}}<label class="check"><input type="checkbox" name="clear_token" value="1"> Remove the saved token</label>{{end}}
+      <fieldset class="notify-events">
+        <legend>Notify on</legend>
+        {{range .Notifications.Events}}
+        <label class="check"><input type="checkbox" name="events" value="{{.Kind}}" {{if .Telegram}}checked{{end}}> {{.Label}}</label>
+        {{end}}
+      </fieldset>
+      <div class="row-actions">
+        <button class="btn primary small" type="submit">Save Telegram</button>
+        <button class="btn small ghost" type="submit" formaction="/settings/notifications/test">Send test</button>
+      </div>
+    </form>
+  </div>
 </section>
 
 <section class="panel">
