@@ -272,8 +272,16 @@ func TestBackfillRebuildsCardsFromJobs(t *testing.T) {
 	pr, st, p := testProcessor(t)
 	ctx := context.Background()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/jobs" {
-			http.NotFound(w, r)
+		switch r.URL.Path {
+		case "/jobs":
+		case "/workers":
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, `[]`)
+			return
+		default:
+			// No metric history for the fake jobs.
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, `[]`)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -297,9 +305,9 @@ func TestBackfillRebuildsCardsFromJobs(t *testing.T) {
 	if jobs[0].Job.Config == "" || jobs[0].Job.Config == "{}" {
 		t.Fatalf("job config not stored: %q", jobs[0].Job.Config)
 	}
-	// Backfill must not move the event cursor; the next poll still starts at 0.
-	if state, _ := st.GetSyncState(ctx); state.Cursor != 0 {
-		t.Fatalf("backfill moved cursor to %d", state.Cursor)
+	// Polling records the highest job id as the sync cursor.
+	if state, _ := st.GetSyncState(ctx); state.Cursor != 42 {
+		t.Fatalf("cursor = %d, want the highest job id 42", state.Cursor)
 	}
 	if err := pr.Backfill(ctx); err != nil {
 		t.Fatal(err)

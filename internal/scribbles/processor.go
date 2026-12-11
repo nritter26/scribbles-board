@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"log"
 	"net/http"
 	"net/url"
@@ -102,27 +103,37 @@ func (p *Processor) Stats() Stats {
 	return st
 }
 
-// SyncOnce fetches events after the cursor and applies them in order.
+// SyncOnce polls the job list and the worker list and applies them to the
+// board. The Scribbles API exposes no event stream, so polling the source of
+// truth every minute is the catch-up path; a webhook event from a future
+// outbox still applies through Apply.
 func (p *Processor) SyncOnce(ctx context.Context) error {
 	if p.client == nil {
 		return nil
 	}
-	after := p.cursor.Load()
-	events, err := p.client.Events(ctx, after)
+	jobs, err := p.client.Jobs(ctx, "")
 	if err != nil {
 		p.errors.Add(1)
 		p.mu.Lock()
 		p.lastError = err.Error()
 		p.mu.Unlock()
 		if p.st != nil {
-			_ = p.st.SetSyncCursor(ctx, after, err.Error())
+			_ = p.st.SetSyncCursor(ctx, p.cursor.Load(), err.Error())
 		}
 		return err
 	}
-	sort.SliceStable(events, func(i, j int) bool { return events[i].Seq < events[j].Seq })
-	for _, ev := range events {
-		if ev.Seq > 0 {
-			p.advance(ev.Seq)
+	var maxJobID int64
+	for i := range jobs {
+		job := &jobs[i]
+		if job.ID > maxJobID {
+			maxJobID = job.ID
+		}
+		p.attachMetrics(ctx, job)
+		ev := Event{
+			ID:   pollEventID(*job),
+			Type: "job.poll",
+			At:   job.UpdatedAt,
+			Job:  job,
 		}
 		if err := p.Apply(ctx, ev); err != nil {
 			p.errors.Add(1)
@@ -135,14 +146,92 @@ func (p *Processor) SyncOnce(ctx context.Context) error {
 			return err
 		}
 	}
+	if workers, err := p.client.Workers(ctx); err == nil {
+		for _, w := range workers {
+			_ = p.st.UpsertWorker(ctx, store.Worker{
+				ID: w.ID, Online: w.Online, JobSlots: w.JobSlots,
+				FreeRAMMB: w.FreeRAMMB, FreeVRAMMB: w.FreeVRAMMB,
+				LastHeartbeat: stringPtr(w.LastHeartbeat),
+			})
+		}
+	} else {
+		// A worker-list failure does not invalidate the job sync.
+		p.opts.Logger.Printf("sync workers: %v", err)
+	}
 	p.lastSync.Store(time.Now().Unix())
 	p.mu.Lock()
 	p.lastError = ""
 	p.mu.Unlock()
+	if maxJobID > p.cursor.Load() {
+		p.advance(maxJobID)
+	}
 	if p.st != nil {
 		_ = p.st.SetSyncCursor(ctx, p.cursor.Load(), "")
 	}
 	return nil
+}
+
+// pollEventID dedupes a polled job. It changes when the scheduler state, the
+// attempt or the reported metrics change, so an unchanged job is a no-op.
+func pollEventID(j Job) string {
+	stamp := metricStamp(j.Metrics)
+	return fmt.Sprintf("poll:%d:%s:%d:%s:%s", j.ID, strings.ToUpper(j.Status), j.Attempt, j.UpdatedAt, stamp)
+}
+
+func metricStamp(metrics map[string]float64) string {
+	if len(metrics) == 0 {
+		return "-"
+	}
+	keys := make([]string, 0, len(metrics))
+	for k := range metrics {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	h := fnv.New32a()
+	for _, k := range keys {
+		fmt.Fprintf(h, "%s=%g;", k, metrics[k])
+	}
+	return strconv.FormatUint(uint64(h.Sum32()), 36)
+}
+
+// attachMetrics keeps the latest value per metric key. Terminal and running
+// jobs get their history from GET /jobs/{id}/metrics; the rest of the board
+// only needs the final numbers.
+func (p *Processor) attachMetrics(ctx context.Context, job *Job) {
+	if p.client == nil {
+		return
+	}
+	status := strings.ToUpper(job.Status)
+	if status != "RUNNING" && status != "SUCCEEDED" && status != "FAILED" {
+		return
+	}
+	// A finished job whose card already matches and has a snapshot does not
+	// need its metric history fetched on every poll.
+	if status != "RUNNING" && p.st != nil {
+		if existing, err := p.st.GetJobByScribblesID(ctx, job.ID); err == nil &&
+			strings.EqualFold(existing.LastStatus, status) && existing.Attempts == job.Attempt {
+			if _, err := p.st.GetRunSnapshot(ctx, job.ID); err == nil {
+				return
+			}
+		}
+	}
+	points, err := p.client.Metrics(ctx, job.ID)
+	if err != nil {
+		return
+	}
+	if job.Metrics == nil {
+		job.Metrics = map[string]float64{}
+	}
+	for _, pt := range points {
+		job.Metrics[pt.Key] = pt.Value
+	}
+	if job.DurationSeconds == 0 && job.StartedAt != "" && job.FinishedAt != "" {
+		if start, err := time.Parse(time.RFC3339, job.StartedAt); err == nil {
+			if end, err := time.Parse(time.RFC3339, job.FinishedAt); err == nil {
+				job.DurationSeconds = end.Sub(start).Seconds()
+			}
+		}
+	}
 }
 
 // Run polls the catch-up endpoint until the context ends.
@@ -322,26 +411,10 @@ func (p *Processor) record(ctx context.Context, ev Event) {
 	_, _ = p.st.RecordEvent(ctx, ev.ID, ev.Seq, jobID, ev.Type)
 }
 
-// Backfill rebuilds job cards from GET /jobs, used when the SQLite file is
-// lost or the event cursor cannot be trusted. Replayed rows skip
-// notifications so a rebuild does not page anyone.
+// Backfill rebuilds job cards from the API, used when the SQLite file is lost
+// or a fresh volume starts empty. Replays skip notifications.
 func (p *Processor) Backfill(ctx context.Context) error {
-	if p.client == nil {
-		return nil
-	}
-	jobs, err := p.client.Jobs(ctx, "")
-	if err != nil {
-		return err
-	}
-	for i := range jobs {
-		j := jobs[i]
-		id := fmt.Sprintf("backfill:%d:%s:%s", j.ID, strings.ToUpper(j.Status), j.UpdatedAt)
-		ev := Event{ID: id, Type: "job.backfill", At: j.UpdatedAt, Job: &j}
-		if err := p.Apply(ctx, ev); err != nil {
-			return err
-		}
-	}
-	return nil
+	return p.SyncOnce(ctx)
 }
 
 func jobConfigJSON(j Job) string {
