@@ -440,3 +440,102 @@
     }
   });
 })();
+
+  // --- project cards: drag to reorder ----------------------------------
+  const projectGrid = document.querySelector("[data-sortable-projects]");
+  if (projectGrid && typeof Sortable !== "undefined") {
+    Sortable.create(projectGrid, {
+      animation: 150,
+      ghostClass: "sortable-ghost",
+      draggable: "[data-project-id]",
+      onEnd() {
+        const ids = Array.from(projectGrid.querySelectorAll("[data-project-id]"))
+          .map((el) => el.dataset.projectId)
+          .filter(Boolean);
+        const body = new FormData();
+        body.append("ids", ids.join(","));
+        fetch("/projects/reorder", {
+          method: "POST",
+          headers: { "X-CSRF-Token": csrf() },
+          body,
+          credentials: "same-origin",
+        }).catch(() => location.reload());
+      },
+    });
+  }
+
+  // --- project banner: drag, drop or pick an image ---------------------
+  const bannerField = document.querySelector("[data-banner-drop]");
+  if (bannerField) {
+    const input = bannerField.querySelector("[data-banner-input]");
+    const fileInput = bannerField.querySelector("[data-banner-file]");
+    const drop = bannerField.querySelector(".banner-drop");
+    const preview = bannerField.querySelector("[data-banner-preview]");
+    const status = bannerField.querySelector("[data-banner-status]");
+    const pick = bannerField.querySelector("[data-banner-pick]");
+
+    const showPreview = (url) => {
+      if (!preview) return;
+      if (url) {
+        preview.style.backgroundImage = "url('" + url + "')";
+        preview.classList.remove("empty");
+      } else {
+        preview.style.backgroundImage = "";
+        preview.classList.add("empty");
+      }
+    };
+
+    const upload = async (file) => {
+      if (!file) return;
+      if (!file.type.startsWith("image/")) {
+        if (status) status.textContent = "Pick an image file (png, jpeg, gif, webp or svg).";
+        return;
+      }
+      if (status) status.textContent = "Uploading…";
+      const body = new FormData();
+      body.append("file", file, file.name || "banner.png");
+      try {
+        const res = await fetch("/attachments", {
+          method: "POST",
+          headers: { "X-CSRF-Token": csrf() },
+          body,
+          credentials: "same-origin",
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (status) status.textContent = data.error || "Upload failed.";
+          return;
+        }
+        if (input) input.value = data.url;
+        showPreview(data.url);
+        if (status) status.textContent = "Uploaded. Save branding to keep it.";
+      } catch (err) {
+        if (status) status.textContent = "Upload failed.";
+      }
+    };
+
+    if (pick && fileInput) pick.addEventListener("click", () => fileInput.click());
+    if (fileInput) fileInput.addEventListener("change", () => upload(fileInput.files[0]));
+    if (drop) {
+      ["dragenter", "dragover"].forEach((evt) =>
+        drop.addEventListener(evt, (e) => {
+          e.preventDefault();
+          drop.classList.add("dragging");
+        })
+      );
+      ["dragleave", "drop"].forEach((evt) =>
+        drop.addEventListener(evt, (e) => {
+          e.preventDefault();
+          drop.classList.remove("dragging");
+        })
+      );
+      drop.addEventListener("drop", (e) => {
+        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        upload(file);
+      });
+    }
+    if (input) {
+      input.addEventListener("change", () => showPreview(input.value.trim()));
+    }
+    showPreview(input ? input.value.trim() : "");
+  }

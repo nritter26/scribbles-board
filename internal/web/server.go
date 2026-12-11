@@ -331,6 +331,7 @@ func (s *Server) routes() {
 	s.ui("POST /projects", s.handleProjectCreate)
 	s.ui("POST /projects/{key}/settings", s.handleProjectUpdate)
 	s.ui("POST /projects/{key}/archive", s.handleProjectArchive)
+	s.ui("POST /projects/reorder", s.handleProjectReorder)
 	s.ui("POST /projects/{key}/repo", s.handleProjectRepo)
 	s.ui("POST /projects/{key}/repo/clear", s.handleProjectRepoClear)
 	s.ui("POST /projects/{key}/repos/refresh", s.handleGitHubRefresh)

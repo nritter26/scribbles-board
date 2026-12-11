@@ -878,3 +878,34 @@ func (s *Server) handleLabelDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	s.flashRedirect(w, r, "/settings", "Label deleted")
 }
+
+// handleProjectReorder saves the dashboard order produced by dragging project
+// cards. It answers with JSON so the browser can leave the page in place.
+func (s *Server) handleProjectReorder(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad form"})
+		return
+	}
+	var ids []int64
+	for _, part := range strings.Split(r.PostFormValue("ids"), ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		id, err := strconv.ParseInt(part, 10, 64)
+		if err != nil || id <= 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ids must be project ids"})
+			return
+		}
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "no projects given"})
+		return
+	}
+	if err := s.store.SetProjectPositions(r.Context(), ids); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "order": ids})
+}
