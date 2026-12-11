@@ -135,9 +135,13 @@ func (r Report) improvementLines() []string {
 	lines := []string{
 		"Experiment: " + nonEmpty(imp.Current.Experiment, "unknown"),
 		fmt.Sprintf("Current: #%d (%s)", imp.Current.JobID, nonEmpty(imp.Current.Status, "unknown")),
-		fmt.Sprintf("Baseline: #%d (%s)", imp.Baseline.JobID, nonEmpty(imp.BaselineKind, "previous successful run")),
-		"Verdict: " + strings.ToUpper(imp.Verdict),
 	}
+	if imp.Verdict == "first-run" || imp.Baseline.JobID == 0 {
+		lines = append(lines, "Baseline: none yet")
+	} else {
+		lines = append(lines, fmt.Sprintf("Baseline: #%d (%s)", imp.Baseline.JobID, nonEmpty(imp.BaselineKind, "previous successful run")))
+	}
+	lines = append(lines, "Verdict: "+strings.ToUpper(imp.Verdict))
 	if imp.Current.Accuracy.Available && imp.Baseline.Accuracy.Available {
 		lines = append(lines, fmt.Sprintf("Accuracy: %s → %s (%+.1f pp)",
 			pct(imp.Baseline.Accuracy.Final), pct(imp.Current.Accuracy.Final), imp.AccuracyDeltaPP))

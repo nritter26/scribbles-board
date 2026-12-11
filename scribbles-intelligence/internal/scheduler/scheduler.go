@@ -116,10 +116,19 @@ func (s *Scheduler) bootstrap(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	groups := map[string]bool{}
 	for _, job := range jobs {
 		if err := s.store.MarkSeen(job.ID, job.Status, false); err != nil {
 			return err
 		}
+		if job.GroupID != "" {
+			groups[job.GroupID] = true
+		}
+	}
+	for groupID := range groups {
+		// Do not replay comparison/improvement reports for sweeps that had
+		// already finished before this service was installed.
+		_, _ = s.store.ClaimMarker("group:" + groupID)
 	}
 	if err := s.store.MarkBootstrapped(); err != nil {
 		return err
@@ -349,11 +358,17 @@ func attemptStamp(job collector.Job) string {
 }
 
 func newestRun(runs []collector.Run) collector.Run {
-	var newest collector.Run
+	var newest, newestSuccess collector.Run
 	for _, run := range runs {
 		if newest.JobID == 0 || run.StartedAt.After(newest.StartedAt) {
 			newest = run
 		}
+		if strings.EqualFold(run.Status, "SUCCEEDED") && (newestSuccess.JobID == 0 || run.StartedAt.After(newestSuccess.StartedAt)) {
+			newestSuccess = run
+		}
+	}
+	if newestSuccess.JobID != 0 {
+		return newestSuccess
 	}
 	return newest
 }

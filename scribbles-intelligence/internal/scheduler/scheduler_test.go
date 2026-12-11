@@ -93,8 +93,9 @@ func sampleRun(id int64, status string, started time.Time) collector.Run {
 
 func TestBootstrapSuppressesHistory(t *testing.T) {
 	now := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
-	job := collector.Job{ID: 1, Status: "SUCCEEDED", CreatedAt: now.Add(-time.Hour)}
-	source := &fakeSource{jobs: []collector.Job{job}}
+	job := collector.Job{ID: 1, Status: "SUCCEEDED", CreatedAt: now.Add(-time.Hour), GroupID: "old-sweep"}
+	job2 := collector.Job{ID: 2, Status: "SUCCEEDED", CreatedAt: now.Add(-2 * time.Hour), GroupID: "old-sweep"}
+	source := &fakeSource{jobs: []collector.Job{job, job2}}
 	sender := &fakeSender{enabled: true}
 	s, store := newTestScheduler(t, source, sender, now)
 	if err := s.bootstrap(context.Background()); err != nil {
@@ -109,8 +110,11 @@ func TestBootstrapSuppressesHistory(t *testing.T) {
 	if err := s.SyncOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(sender.sent) != 0 {
+	if countReports(sender.sent, "Training Report") != 0 {
 		t.Errorf("historical job was reported: %v", sender.sent)
+	}
+	if countReports(sender.sent, "Run Comparison") != 0 || countReports(sender.sent, "Improvement Analysis") != 0 {
+		t.Errorf("historical group was replayed: %v", sender.sent)
 	}
 }
 

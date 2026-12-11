@@ -65,6 +65,14 @@ func TestComparisonReport(t *testing.T) {
 	}
 }
 
+func TestFirstRunImprovementReport(t *testing.T) {
+	imp := analyzer.Improvement{Current: analyzer.RunSummary{JobID: 3}, Verdict: "first-run"}
+	text := NewImprovement(imp).Render("")
+	if !strings.Contains(text, "Baseline: none yet") || strings.Contains(text, "Baseline: #0") {
+		t.Errorf("first-run baseline:\n%s", text)
+	}
+}
+
 func TestImprovementReport(t *testing.T) {
 	imp := analyzer.Improvement{
 		Current:         analyzer.RunSummary{JobID: 3, Status: "SUCCEEDED", Accuracy: metric(true, 70, 94)},
