@@ -6,7 +6,9 @@
 <title>{{.Title}} · Moscovy</title>
 <meta name="theme-color" content="{{index .Theme.Vars "bg"}}">
 <meta name="csrf-token" content="{{.CSRF}}">
-<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/muscovy.png" type="image/png">
+<link rel="apple-touch-icon" href="/static/muscovy.png">
+<link rel="preload" href="/static/fonts/JetBrainsMonoNerdFont-Regular.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/static/app.css">
 <style>{{.Theme.Inline}}</style>
@@ -23,7 +25,7 @@
 <div class="app">
   <aside class="sidebar">
     <a class="brand" href="/">
-      <span class="brand-mark">M</span>
+      <img class="brand-mark" src="/static/muscovy.png" alt="" width="32" height="32">
       <span class="brand-name">MOSCOVY</span>
     </a>
     <nav class="nav">
