@@ -47,6 +47,39 @@ func TestLoadExternalURLs(t *testing.T) {
 	}
 }
 
+func TestLoadIntegrationLinksAndPrometheus(t *testing.T) {
+	t.Setenv("BOARD_LINK_MLFLOW", "http://192.168.1.121:5000")
+	t.Setenv("BOARD_LINK_LOKI", "http://192.168.1.121:3100")
+	t.Setenv("BOARD_PROMETHEUS_URL", "http://prom.test:9090")
+	c := Load()
+	if c.MLflowBase() != "http://192.168.1.121:5000" {
+		t.Fatalf("MLflowBase = %q", c.MLflowBase())
+	}
+	if c.LokiBase() != "http://192.168.1.121:3100" {
+		t.Fatalf("LokiBase = %q", c.LokiBase())
+	}
+	if c.PrometheusURL != "http://prom.test:9090" {
+		t.Fatalf("PrometheusURL = %q", c.PrometheusURL)
+	}
+}
+
+func TestLinkBase(t *testing.T) {
+	cases := map[string]string{
+		"http://host:5000":                        "http://host:5000",
+		"http://host:5000/":                       "http://host:5000",
+		"http://host:5000/#/runs/{run_id}":        "http://host:5000",
+		"http://host:5000/#/runs/abc":             "http://host:5000",
+		"http://host:3000/explore?query={job_id}": "http://host:3000",
+		"http://host:3100/loki/{job_id}":          "http://host:3100/loki",
+		"":                                        "",
+	}
+	for in, want := range cases {
+		if got := linkBase(in); got != want {
+			t.Errorf("linkBase(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestUploadLimit(t *testing.T) {
 	c := Config{MaxUploadMB: 20}
 	if c.MaxUploadBytes() != 20*1024*1024 {
