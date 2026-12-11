@@ -119,6 +119,48 @@ func (c *Client) decode(ctx context.Context, method, path string, body []byte, o
 	return nil
 }
 
+// Response is the raw result of an arbitrary API call made by the operations
+// console. It keeps non-2xx responses as data instead of errors so the page can
+// show exactly what the scheduler answered.
+type Response struct {
+	Status      int
+	Body        []byte
+	ContentType string
+	Duration    time.Duration
+}
+
+// Do performs one request against the Scribbles API. The path must be a
+// relative API path; the client base URL is never overridden.
+func (c *Client) Do(ctx context.Context, method, path string, body []byte) (Response, error) {
+	start := time.Now()
+	resp, err := c.do(ctx, method, path, body)
+	if err != nil {
+		return Response{}, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return Response{}, err
+	}
+	return Response{
+		Status: resp.StatusCode, Body: raw,
+		ContentType: resp.Header.Get("Content-Type"),
+		Duration:    time.Since(start),
+	}, nil
+}
+
+// Ping checks that the API answers a cheap request. It returns the status code
+// and the transport error, if any.
+func (c *Client) Ping(ctx context.Context) (int, error) {
+	resp, err := c.do(ctx, http.MethodGet, "/healthz", nil)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+	return resp.StatusCode, nil
+}
+
 // Events fetches ordered events after the cursor.
 func (c *Client) Events(ctx context.Context, after int64) ([]Event, error) {
 	var out struct {
@@ -231,18 +273,35 @@ type Links struct {
 
 // ExpandLinks fills {job_id}, {run_id}, {worker_id} and {group_id} in each
 // template.
+//
+// A template without placeholders is treated as a service base URL: an MLflow
+// base links to the run when the job reported a run id, and a Loki base opens
+// the board's own log viewer for the job. That keeps a bare
+// BOARD_LINK_MLFLOW / BOARD_LINK_LOKI useful on every card.
 func ExpandLinks(templates Links, job Job) Links {
+	id := strconv.FormatInt(job.ID, 10)
 	repl := func(s string) string {
-		s = strings.ReplaceAll(s, "{job_id}", strconv.FormatInt(job.ID, 10))
+		s = strings.ReplaceAll(s, "{job_id}", id)
 		s = strings.ReplaceAll(s, "{run_id}", url.PathEscape(job.MLFlowRunID))
 		s = strings.ReplaceAll(s, "{worker_id}", url.PathEscape(job.WorkerID))
 		s = strings.ReplaceAll(s, "{group_id}", url.PathEscape(job.GroupID))
 		return s
 	}
+	mlflow, loki := templates.MLflow, templates.Loki
+	if mlflow != "" && !strings.Contains(mlflow, "{") {
+		if job.MLFlowRunID != "" {
+			mlflow = strings.TrimRight(mlflow, "/") + "/#/runs/" + url.PathEscape(job.MLFlowRunID)
+		} else {
+			mlflow = "/mlflow?job=" + id
+		}
+	}
+	if loki != "" && !strings.Contains(loki, "{") {
+		loki = "/logs?job=" + id
+	}
 	return Links{
-		MLflow:  repl(templates.MLflow),
+		MLflow:  repl(mlflow),
 		Grafana: repl(templates.Grafana),
-		Loki:    repl(templates.Loki),
+		Loki:    repl(loki),
 		Workers: repl(templates.Workers),
 	}
 }
