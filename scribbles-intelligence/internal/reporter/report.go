@@ -35,11 +35,20 @@ type Report struct {
 	Improvement *analyzer.Improvement
 	Fleet       *analyzer.Fleet
 	Daily       *analyzer.Daily
+	// Logs are untrusted context for the LLM only. They are never rendered
+	// into the report body.
+	Logs []string
 }
 
 // NewSession builds a session report.
 func NewSession(s analyzer.Session, warnings []string) Report {
 	return Report{Type: Session, GeneratedAt: time.Now().UTC(), Session: &s, Warnings: warnings}
+}
+
+// WithLogs attaches sanitized log lines for the LLM context.
+func (r Report) WithLogs(lines []string) Report {
+	r.Logs = lines
+	return r
 }
 
 // NewComparison builds a comparison report, optionally with its improvement
@@ -93,7 +102,30 @@ func (r Report) FactsJSON() ([]byte, error) {
 		"facts":        r.Facts(),
 		"warnings":     r.Warnings,
 	}
+	if len(r.Logs) > 0 {
+		payload["logs"] = truncateLogs(r.Logs, 6000)
+	}
 	return json.MarshalIndent(payload, "", "  ")
+}
+
+func truncateLogs(lines []string, maxBytes int) []string {
+	var out []string
+	total := 0
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if total+len(line) > maxBytes {
+			break
+		}
+		total += len(line)
+		out = append(out, line)
+		if len(out) >= 40 {
+			break
+		}
+	}
+	return out
 }
 
 // Title returns the first line of the message.
