@@ -230,3 +230,43 @@ func TestCompleteAndReopen(t *testing.T) {
 		t.Fatalf("not reopened: %+v", open)
 	}
 }
+
+func TestNotificationStoreIsIdempotent(t *testing.T) {
+	s, closeFn := testStore(t)
+	defer closeFn()
+	ctx := context.Background()
+	mk := func(id, at string) Notification {
+		return Notification{ID: id, Source: "ntfy", Topic: "ai", Title: "T", Message: "m", ReceivedAt: at}
+	}
+	if err := s.SaveNotification(ctx, mk("n1", "2026-12-11T10:00:00Z")); err != nil {
+		t.Fatal(err)
+	}
+	// A second poll of the same window must not duplicate the row.
+	if err := s.SaveNotification(ctx, mk("n1", "2026-12-11T10:00:00Z")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveNotification(ctx, mk("n2", "2026-12-11T11:00:00Z")); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.ListNotifications(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("notifications = %d, want 2", len(list))
+	}
+	if list[0].ID != "n2" {
+		t.Fatalf("newest first, got %q", list[0].ID)
+	}
+	last, _ := s.LastNotificationTime(ctx)
+	if last != "2026-12-11T11:00:00Z" {
+		t.Fatalf("last = %q", last)
+	}
+	if err := s.ClearNotifications(ctx); err != nil {
+		t.Fatal(err)
+	}
+	list, _ = s.ListNotifications(ctx, 10)
+	if len(list) != 0 {
+		t.Fatalf("after clear = %d", len(list))
+	}
+}

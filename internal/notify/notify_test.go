@@ -173,3 +173,48 @@ func TestMaskSecret(t *testing.T) {
 		t.Errorf("masked = %q", got)
 	}
 }
+
+func TestSubscribeParsesNtfyPoll(t *testing.T) {
+	var gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/ai/json" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		gotQuery = r.URL.RawQuery
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		_, _ = w.Write([]byte(
+			"{\"id\":\"a1\",\"time\":1700000000,\"event\":\"message\",\"topic\":\"ai\",\"title\":\"T1\",\"message\":\"hello\",\"tags\":[\"warning\"],\"priority\":4}\n" +
+				"{\"id\":\"\",\"event\":\"keepalive\",\"topic\":\"ai\"}\n" +
+				"{\"id\":\"a2\",\"time\":1700000001,\"event\":\"message\",\"topic\":\"ai\",\"message\":\"world\"}\n"))
+	}))
+	defer srv.Close()
+
+	loader := fakeLoader{values: map[string]string{
+		KeyNtfyURL:   srv.URL,
+		KeyNtfyTopic: "ai",
+	}}
+	n := New(loader, nil, "", "", "", "")
+	msgs, err := n.Subscribe(t.Context(), "1700000000")
+	if err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+	if len(msgs) != 2 {
+		t.Fatalf("messages = %d, want 2", len(msgs))
+	}
+	if msgs[0].ID != "a1" || msgs[0].Title != "T1" || msgs[0].Message != "hello" || msgs[0].Priority != 4 {
+		t.Fatalf("first = %+v", msgs[0])
+	}
+	if len(msgs[0].Tags) != 1 || msgs[0].Tags[0] != "warning" {
+		t.Fatalf("tags = %v", msgs[0].Tags)
+	}
+	if gotQuery != "poll=1&since=1700000000" {
+		t.Fatalf("query = %q", gotQuery)
+	}
+}
+
+func TestSubscribeNeedsServerAndTopic(t *testing.T) {
+	n := New(fakeLoader{}, nil, "", "", "", "")
+	if _, err := n.Subscribe(t.Context(), ""); err == nil {
+		t.Fatal("expected an error without URL/topic")
+	}
+}
