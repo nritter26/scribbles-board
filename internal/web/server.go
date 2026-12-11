@@ -411,32 +411,36 @@ func (s *Server) api(pattern string, h http.HandlerFunc) {
 
 // PageData is the root template data for every page.
 type PageData struct {
-	Title      string
-	Path       string
-	Minimal    bool
-	Authed     bool
-	CSRF       string
-	Theme      Theme
-	Projects   []store.Project
-	Pinned     []store.Doc
-	InboxCount int
-	Flash      string
-	Error      string
-	Version    string
-	Data       any
-	Now        string
+	Title        string
+	Path         string
+	Minimal      bool
+	Authed       bool
+	CSRF         string
+	Theme        Theme
+	Projects     []store.Project
+	Pinned       []store.Doc
+	InboxCount   int
+	Flash        string
+	Error        string
+	Version      string
+	HubURL       string
+	ScribblesURL string
+	Data         any
+	Now          string
 }
 
 func (s *Server) baseData(r *http.Request, title string) PageData {
 	ctx := r.Context()
 	pd := PageData{
-		Title:   title,
-		Path:    r.URL.Path,
-		CSRF:    s.session(r).CSRF,
-		Theme:   s.ResolveTheme(ctx),
-		Version: s.version,
-		Now:     time.Now().Format("Mon, Jan 2"),
-		Authed:  r.Context().Value(authedKey) == true,
+		Title:        title,
+		Path:         r.URL.Path,
+		CSRF:         s.session(r).CSRF,
+		Theme:        s.ResolveTheme(ctx),
+		Version:      s.version,
+		HubURL:       s.cfg.HubURL,
+		ScribblesURL: s.cfg.ScribblesURL,
+		Now:          time.Now().Format("Mon, Jan 2"),
+		Authed:       r.Context().Value(authedKey) == true,
 	}
 	pd.Flash = r.URL.Query().Get("msg")
 	pd.Error = r.URL.Query().Get("err")
