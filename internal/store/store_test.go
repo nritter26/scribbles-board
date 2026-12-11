@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"moscovy/internal/db"
+	"scribbles/internal/db"
 )
 
 func testStore(t *testing.T) (*Store, func()) {

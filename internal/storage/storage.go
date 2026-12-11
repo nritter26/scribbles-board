@@ -17,7 +17,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
-	"moscovy/internal/config"
+	"scribbles/internal/config"
 )
 
 // Storage stores attachment bytes by key.

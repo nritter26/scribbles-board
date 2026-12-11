@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"moscovy/internal/fuzzy"
-	"moscovy/internal/github"
-	"moscovy/internal/store"
+	"scribbles/internal/fuzzy"
+	"scribbles/internal/github"
+	"scribbles/internal/store"
 )
 
 func dayOffset(n int) string {
@@ -95,7 +95,10 @@ func (s *Server) handleBoard(w http.ResponseWriter, r *http.Request) {
 	}
 	var cols []BoardColumn
 	for _, st := range states {
-		cols = append(cols, BoardColumn{State: st, Items: byState[st.ID]})
+		cols = append(cols, BoardColumn{
+			State: st, Items: byState[st.ID],
+			Attention: st.Name == "Needs attention",
+		})
 	}
 	gh, ghErr := s.githubActivity(ctx, p)
 	s.render(w, r, "board", p.Name, BoardView{
@@ -207,6 +210,7 @@ func (s *Server) handleItemPage(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, "item", view.Key, ItemPageView{
 		Item: view, States: states, Labels: labels, Comments: cvs,
+		JobLinks: s.jobPanelData(it), AIEnabled: s.cfg.AI(),
 		Backlinks: s.backlinks(ctx, "item", id), Children: children, Parent: parent,
 		Project: project, ReturnTo: ret, AllItems: parentOptions,
 	})
@@ -471,6 +475,14 @@ func (s *Server) handlePalette(w http.ResponseWriter, r *http.Request) {
 		{Title: "Go to trash", Subtitle: "Deleted items and docs", URL: "/trash", Kind: "nav", IsAction: true},
 		{Title: "Settings", Subtitle: "Theme and app configuration", URL: "/settings", Kind: "nav", IsAction: true},
 	}
+	if s.cfg.AI() {
+		actions = append(actions,
+			PaletteEntry{Title: "Runs", Subtitle: "All Scribbles jobs", URL: "/runs", Kind: "nav", IsAction: true},
+			PaletteEntry{Title: "Compare runs", Subtitle: "Metrics side by side", URL: "/compare", Kind: "nav", IsAction: true},
+			PaletteEntry{Title: "Fleet", Subtitle: "Workers and capacity", URL: "/fleet", Kind: "nav", IsAction: true},
+			PaletteEntry{Title: "Models", Subtitle: "Registered model versions", URL: "/models", Kind: "nav", IsAction: true},
+		)
+	}
 	type scored struct {
 		entry PaletteEntry
 		score int
@@ -599,15 +611,35 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	b.WriteString("moscovy_docs_total " + strconv.Itoa(docs) + "\n")
 	b.WriteString("# HELP moscovy_attachments_total Attachments.\n# TYPE moscovy_attachments_total gauge\n")
 	b.WriteString("moscovy_attachments_total " + strconv.Itoa(attachments) + "\n")
+	if s.jobs != nil {
+		jobs, _ := s.store.ListJobs(ctx, store.JobFilter{Limit: 500})
+		attention := 0
+		for _, j := range jobs {
+			if j.Job.LastStatus == "FAILED" && !j.Job.RetryScheduled {
+				attention++
+			}
+		}
+		stats := s.jobs.Stats()
+		b.WriteString("# HELP scribbles_sync_cursor Last applied Scribbles event sequence.\n# TYPE scribbles_sync_cursor gauge\n")
+		b.WriteString("scribbles_sync_cursor " + strconv.FormatInt(stats.Cursor, 10) + "\n")
+		b.WriteString("# HELP scribbles_sync_lag_seconds Seconds since the last successful sync.\n# TYPE scribbles_sync_lag_seconds gauge\n")
+		b.WriteString("scribbles_sync_lag_seconds " + strconv.FormatInt(stats.LagSeconds, 10) + "\n")
+		b.WriteString("# HELP scribbles_events_applied Total events applied.\n# TYPE scribbles_events_applied counter\n")
+		b.WriteString("scribbles_events_applied " + strconv.FormatUint(stats.Applied, 10) + "\n")
+		b.WriteString("# HELP scribbles_events_errors Total event application errors.\n# TYPE scribbles_events_errors counter\n")
+		b.WriteString("scribbles_events_errors " + strconv.FormatUint(stats.Errors, 10) + "\n")
+		b.WriteString("# HELP scribbles_jobs_failed_total Jobs waiting in Needs attention.\n# TYPE scribbles_jobs_failed_total gauge\n")
+		b.WriteString("scribbles_jobs_failed_total " + strconv.Itoa(attention) + "\n")
+	}
 	_, _ = w.Write([]byte(b.String()))
 }
 
 func (s *Server) handleManifest(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/manifest+json")
 	writeJSONBody(w, map[string]any{
-		"name":             "Moscovy",
-		"short_name":       "Moscovy",
-		"description":      "Self-hosted kanban board for tasks and docs",
+		"name":             "Scribbles Board",
+		"short_name":       "Scribbles",
+		"description":      "Experiment and job board for the Scribbles AI stack",
 		"start_url":        "/",
 		"scope":            "/",
 		"display":          "standalone",

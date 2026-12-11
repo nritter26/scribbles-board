@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"moscovy/internal/github"
-	"moscovy/internal/store"
+	"scribbles/internal/github"
+	"scribbles/internal/store"
 )
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

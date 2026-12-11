@@ -70,6 +70,47 @@
       </dl>
     </section>
 
+    {{if .Item.Job}}
+    <section class="panel job-panel">
+      <h3>Scribbles job #{{.Item.Job.ScribblesJobID}}</h3>
+      <dl class="meta-list">
+        <dt>Status</dt><dd><span class="job-status {{lower .Item.Job.LastStatus}}">{{.Item.Job.LastStatus}}</span></dd>
+        <dt>Type</dt><dd>{{if .Item.Job.JobType}}<code>{{.Item.Job.JobType}}</code>{{else}}—{{end}}</dd>
+        <dt>Worker</dt><dd>{{if .Item.Job.WorkerID}}{{.Item.Job.WorkerID}}{{else}}—{{end}}</dd>
+        <dt>Attempt</dt><dd>{{.Item.Job.Attempts}}</dd>
+        {{if .Item.Job.GroupID}}<dt>Group</dt><dd><code>{{.Item.Job.GroupID}}</code></dd>{{end}}
+        {{if .Item.Job.MLFlowRunID}}<dt>MLflow run</dt><dd><code>{{.Item.Job.MLFlowRunID}}</code></dd>{{end}}
+        {{if .Item.Job.GitCommit}}<dt>Commit</dt><dd><code>{{.Item.Job.GitCommit}}</code></dd>{{end}}
+        {{if .Item.Job.Seed}}<dt>Seed</dt><dd><code>{{.Item.Job.Seed}}</code></dd>{{end}}
+        {{if .Item.Job.StartedAt}}<dt>Started</dt><dd class="muted small">{{relTime (derefStr .Item.Job.StartedAt)}}</dd>{{end}}
+        {{if .Item.Job.FinishedAt}}<dt>Finished</dt><dd class="muted small">{{relTime (derefStr .Item.Job.FinishedAt)}}</dd>{{end}}
+      </dl>
+      <div class="job-links">
+        {{if .JobLinks.MLflow}}<a class="btn ghost small" href="{{.JobLinks.MLflow}}" target="_blank" rel="noopener">MLflow run ↗</a>{{end}}
+        {{if .JobLinks.Grafana}}<a class="btn ghost small" href="{{.JobLinks.Grafana}}" target="_blank" rel="noopener">Grafana ↗</a>{{end}}
+        {{if .JobLinks.Loki}}<a class="btn ghost small" href="{{.JobLinks.Loki}}" target="_blank" rel="noopener">Loki logs ↗</a>{{end}}
+        {{if .JobLinks.Workers}}<a class="btn ghost small" href="{{.JobLinks.Workers}}" target="_blank" rel="noopener">Worker ↗</a>{{end}}
+      </div>
+      {{if .AIEnabled}}
+      <div class="job-actions">
+        <form method="post" action="/items/{{.Item.ID}}/job/writeup" class="inline">
+          <button class="btn small ghost">✎ Write-up</button>
+        </form>
+        {{if eq .Item.Job.LastStatus "FAILED"}}
+        <form method="post" action="/items/{{.Item.ID}}/job/retry" class="inline">
+          <button class="btn small ghost">↻ Retry job</button>
+        </form>
+        {{end}}
+        {{if or (eq .Item.Job.LastStatus "QUEUED") (eq .Item.Job.LastStatus "RUNNING") (eq .Item.Job.LastStatus "SUBMITTING")}}
+        <form method="post" action="/items/{{.Item.ID}}/job/cancel" class="inline" onsubmit="return confirm('Cancel job #{{.Item.Job.ScribblesJobID}}?')">
+          <button class="btn small ghost danger">■ Cancel job</button>
+        </form>
+        {{end}}
+      </div>
+      {{end}}
+    </section>
+    {{end}}
+
     {{if .Children}}
     <section class="panel">
       <h3>Sub-tasks</h3>

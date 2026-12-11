@@ -10,8 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"moscovy/internal/db"
-	"moscovy/internal/store"
+	"scribbles/internal/db"
+	"scribbles/internal/store"
 )
 
 func TestReposPaginateAndCache(t *testing.T) {

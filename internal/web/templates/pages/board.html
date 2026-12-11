@@ -28,7 +28,7 @@
 
 <div class="board" data-board data-project="{{.Project.Key}}">
   {{range .Columns}}
-  <section class="column" data-column>
+  <section class="column {{if .Attention}}attention{{end}}" data-column>
     <header class="column-head">
       <span class="state-name">{{.State.Name}}</span>
       <span class="pill">{{len .Items}}</span>

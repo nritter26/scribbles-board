@@ -14,8 +14,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"moscovy/internal/auth"
-	"moscovy/internal/store"
+	"scribbles/internal/auth"
+	"scribbles/internal/store"
 )
 
 func formInt64(r *http.Request, key string) *int64 {

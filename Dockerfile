@@ -24,10 +24,12 @@ COPY --from=build /out/board /usr/local/bin/board
 
 USER board
 ENV BOARD_ADDR=:8080 \
+    BOARD_MODE=ai \
     BOARD_DB_PATH=/data/board.db \
-    BOARD_DATA_DIR=/data
+    BOARD_DATA_DIR=/data \
+    HOOK_LISTEN=:8181
 
-EXPOSE 8080
+EXPOSE 8080 8181
 VOLUME ["/data"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=5 \

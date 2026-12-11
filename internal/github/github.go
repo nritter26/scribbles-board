@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"moscovy/internal/store"
+	"scribbles/internal/store"
 )
 
 const (

@@ -182,6 +182,10 @@
     lists.forEach((list) => {
       Sortable.create(list, {
         group: "cards",
+        // Job cards are owned by the scheduler: never drag them into a
+        // column that would disagree with Scribbles.
+        filter: ".job-card",
+        onMove: (evt) => !evt.dragged.classList.contains("job-card"),
         animation: 150,
         ghostClass: "sortable-ghost",
         dragClass: "sortable-drag",

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"moscovy/internal/store"
+	"scribbles/internal/store"
 )
 
 func yamlString(s string) string { return strconv.Quote(s) }

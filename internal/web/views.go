@@ -5,11 +5,13 @@ import (
 	"html/template"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
-	"moscovy/internal/github"
-	"moscovy/internal/markdown"
-	"moscovy/internal/store"
+	"scribbles/internal/github"
+	"scribbles/internal/markdown"
+	"scribbles/internal/scribbles"
+	"scribbles/internal/store"
 )
 
 // ItemView is an item plus display helpers.
@@ -110,8 +112,9 @@ func relTime(ts string) string {
 
 // BoardColumn is one kanban column.
 type BoardColumn struct {
-	State store.State
-	Items []ItemView
+	State     store.State
+	Items     []ItemView
+	Attention bool
 }
 
 // BoardView is the board page payload.
@@ -182,6 +185,8 @@ type BacklinkView struct {
 // ItemPageView is the item detail payload.
 type ItemPageView struct {
 	Item      ItemView
+	JobLinks  scribbles.Links
+	AIEnabled bool
 	States    []store.State
 	Labels    []store.Label
 	Comments  []CommentView
@@ -498,4 +503,129 @@ func docParentOptions(all []store.Doc, excludeID int64) []store.Doc {
 		}
 	}
 	return out
+}
+
+// --- AI views -------------------------------------------------------------
+
+// RunsView is the runs table payload.
+type RunsView struct {
+	Runs       []store.JobRow
+	Groups     []store.Group
+	Workers    []store.Worker
+	MetricKeys []string
+	GroupID    string
+	WorkerID   string
+	Status     string
+	AIEnabled  bool
+}
+
+// CompareView is the run comparison payload.
+type CompareView struct {
+	Runs       []store.JobRow
+	Rows       []CompareRow
+	Detail     []CompareRow
+	MetricKeys []string
+	All        []store.JobRow
+	AIEnabled  bool
+}
+
+// CompareRow is one metric row across the selected runs.
+type CompareRow struct {
+	Label  string
+	Values []string
+}
+
+// FleetView is the worker fleet payload.
+type FleetView struct {
+	Workers   []store.Worker
+	Jobs      []store.JobRow
+	Online    int
+	Offline   int
+	AIEnabled bool
+}
+
+// ModelsView is the registered models payload.
+type ModelsView struct {
+	Models    []store.Model
+	Runs      []store.JobRow
+	AIEnabled bool
+}
+
+// JobLinks are the expanded URL templates for one job card.
+func (s *Server) jobLinks(j store.JobInfo) scribbles.Links {
+	return scribbles.ExpandLinks(s.links, scribbles.Job{
+		ID: j.ScribblesJobID, MLFlowRunID: j.MLFlowRunID,
+		WorkerID: j.WorkerID, GroupID: j.GroupID,
+	})
+}
+
+// metricCell formats one metric value for the compare table.
+func metricCell(r store.JobRow, key string) string {
+	if r.Snapshot == nil {
+		return "—"
+	}
+	v, ok := r.Snapshot.Metrics[key]
+	if !ok {
+		return "—"
+	}
+	return strconv.FormatFloat(v, 'g', 4, 64)
+}
+
+// compareRows builds aligned metric rows for the selected runs.
+func compareRows(runs []store.JobRow, keys []string) []CompareRow {
+	rows := make([]CompareRow, 0, len(keys)+1)
+	rows = append(rows, CompareRow{Label: "status", Values: jobValues(runs, func(r store.JobRow) string {
+		return strings.ToUpper(r.Job.LastStatus)
+	})})
+	for _, key := range keys {
+		k := key
+		rows = append(rows, CompareRow{Label: k, Values: jobValues(runs, func(r store.JobRow) string {
+			return metricCell(r, k)
+		})})
+	}
+	return rows
+}
+
+// detailRows builds the reproducibility block for the compare view.
+func detailRows(runs []store.JobRow) []CompareRow {
+	return []CompareRow{
+		{Label: "job type", Values: jobValues(runs, func(r store.JobRow) string { return dash(r.Job.JobType) })},
+		{Label: "worker", Values: jobValues(runs, func(r store.JobRow) string { return dash(r.Job.WorkerID) })},
+		{Label: "hardware", Values: jobValues(runs, func(r store.JobRow) string { return r.HardwareLabel() })},
+		{Label: "duration", Values: jobValues(runs, func(r store.JobRow) string { return r.DurationLabel() })},
+		{Label: "git commit", Values: jobValues(runs, func(r store.JobRow) string {
+			if r.Snapshot != nil && r.Snapshot.GitCommit != "" {
+				return shortSHA(r.Snapshot.GitCommit)
+			}
+			return shortSHA(r.Job.GitCommit)
+		})},
+		{Label: "seed", Values: jobValues(runs, func(r store.JobRow) string {
+			if r.Snapshot != nil && r.Snapshot.Seed != "" {
+				return r.Snapshot.Seed
+			}
+			return dash(r.Job.Seed)
+		})},
+	}
+}
+
+func jobValues(runs []store.JobRow, f func(store.JobRow) string) []string {
+	out := make([]string, 0, len(runs))
+	for _, r := range runs {
+		out = append(out, f(r))
+	}
+	return out
+}
+
+func dash(s string) string {
+	if s == "" {
+		return "—"
+	}
+	return s
+}
+
+func shortSHA(s string) string {
+	if len(s) > 10 {
+		return s[:10]
+	}
+	return dash(s)
 }

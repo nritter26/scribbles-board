@@ -13,7 +13,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"moscovy/migrations"
+	"scribbles/migrations"
 )
 
 // DB holds a single-writer connection and a pool of read connections.

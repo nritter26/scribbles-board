@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"moscovy/internal/db"
-	"moscovy/internal/store"
+	"scribbles/internal/db"
+	"scribbles/internal/store"
 )
 
 func activityServer(t *testing.T) (*httptest.Server, map[string]int) {

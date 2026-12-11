@@ -1,0 +1,61 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div>
+    <div class="crumbs"><a href="/">Projects</a> / <span>AI stack</span></div>
+    <h1>Fleet</h1>
+    <p class="muted">{{.Online}} online · {{.Offline}} offline · capacity from the last worker heartbeat.</p>
+  </div>
+  <div class="head-actions"><a class="btn ghost" href="/runs">Runs</a></div>
+</div>
+
+{{if .Workers}}
+<div class="fleet-grid">
+  {{range .Workers}}
+  <article class="panel worker-card {{if .Online}}online{{else}}offline{{end}}">
+    <div class="worker-head">
+      <span class="status-dot" aria-hidden="true"></span>
+      <h2>{{.ID}}</h2>
+      <span class="pill">{{if .Online}}online{{else}}offline{{end}}</span>
+    </div>
+    <dl class="meta-list">
+      <dt>Job slots</dt><dd>{{.JobSlots}}</dd>
+      <dt>Free RAM</dt><dd>{{.FreeRAMMB}} MB</dd>
+      <dt>Free VRAM</dt><dd>{{.FreeVRAMMB}} MB</dd>
+      <dt>Heartbeat</dt><dd>{{if .LastHeartbeat}}{{relTime (derefStr .LastHeartbeat)}}{{else}}—{{end}}</dd>
+    </dl>
+  </article>
+  {{end}}
+</div>
+{{else}}
+<div class="empty-state">
+  <h2>No workers reported</h2>
+  <p class="muted">Workers appear after a <code>worker.online</code> or <code>worker.offline</code> event from Scribbles.</p>
+</div>
+{{end}}
+
+<section class="panel">
+  <h2>Active and queued jobs</h2>
+  {{if .Jobs}}
+  <div class="table-wrap">
+  <table class="data-table">
+    <thead><tr><th>Job</th><th>Status</th><th>Worker</th><th>Attempt</th><th>Started</th></tr></thead>
+    <tbody>
+    {{range .Jobs}}
+    <tr>
+      <td><a href="{{.URL}}">{{.Key}}</a> <span class="muted small">{{.Title}}</span></td>
+      <td><span class="job-status {{lower .Job.LastStatus}}">{{.Job.LastStatus}}</span></td>
+      <td>{{if .Job.WorkerID}}{{.Job.WorkerID}}{{else}}unclaimed{{end}}</td>
+      <td>{{.Job.Attempts}}</td>
+      <td>{{if .Job.StartedAt}}{{relTime (derefStr .Job.StartedAt)}}{{else}}—{{end}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+  <p class="muted">Nothing running or queued.</p>
+  {{end}}
+</section>
+{{end}}
+{{end}}

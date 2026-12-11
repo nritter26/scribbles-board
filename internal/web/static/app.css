@@ -639,3 +639,102 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(3px); 
 .toast { background: var(--surface2); border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 0.55rem 0.85rem; font-size: 0.82rem; box-shadow: var(--shadow); opacity: 0; transform: translateY(6px); transition: opacity 0.2s, transform 0.2s; max-width: 320px; }
 .toast.show { opacity: 1; transform: none; }
 .toast.error { border-color: color-mix(in srgb, #ff3355 45%, var(--border)); }
+
+/* --- Scribbles AI views -------------------------------------------------- */
+
+.job-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 0.66rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: var(--surface2);
+}
+.job-status.running,
+.job-status.submitting { color: #8fd3ff; border-color: color-mix(in srgb, #8fd3ff 35%, var(--border)); }
+.job-status.succeeded { color: #8ef0a8; border-color: color-mix(in srgb, #8ef0a8 35%, var(--border)); }
+.job-status.failed { color: #ff8f96; border-color: color-mix(in srgb, #ff8f96 40%, var(--border)); }
+.job-status.cancelled { color: var(--muted); }
+.job-status.queued { color: #ffd479; border-color: color-mix(in srgb, #ffd479 30%, var(--border)); }
+
+.job-badges { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0.35rem 0; }
+.job-badges .badge { font-size: 0.65rem; }
+.badge.warn { color: #ffd479; border-color: color-mix(in srgb, #ffd479 35%, var(--border)); }
+.job-card { border-left: 3px solid color-mix(in srgb, var(--accent) 45%, var(--border)); }
+
+.column.attention { border-color: color-mix(in srgb, #ff8f96 45%, var(--border)); }
+.column.attention .column-head .state-name { color: #ff8f96; }
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem;
+  margin: 0 0 1rem;
+}
+.inline-label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.72rem; color: var(--muted); }
+.inline-label select { min-width: 11rem; }
+
+.submit-panel { margin-bottom: 1rem; }
+.submit-panel > summary {
+  cursor: pointer;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  padding: 0.2rem 0;
+}
+.submit-panel[open] > summary { margin-bottom: 0.8rem; }
+
+.empty-state {
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 2rem;
+  text-align: center;
+  margin: 1rem 0;
+}
+.empty-state h2 { margin-bottom: 0.4rem; }
+
+.runs-table td:first-child { max-width: 26rem; }
+.runs-table code, .job-panel code { font-size: 0.75rem; color: var(--accent2); }
+
+.compare-picker { margin-bottom: 1rem; }
+.compare-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 0.35rem 1rem;
+  margin-bottom: 0.8rem;
+  max-height: 16rem;
+  overflow-y: auto;
+}
+.compare-table th[scope="row"] { color: var(--muted); font-weight: 500; text-align: left; }
+.compare-table .compare-sep th {
+  padding-top: 1rem;
+  color: var(--text);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 0.7rem;
+}
+
+.fleet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 0.8rem;
+  margin-bottom: 1rem;
+}
+.worker-card.online { border-color: color-mix(in srgb, #8ef0a8 30%, var(--border)); }
+.worker-card.offline { opacity: 0.75; }
+.worker-head { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.6rem; }
+.worker-head h2 { font-size: 0.95rem; }
+.worker-head .pill { margin-left: auto; }
+.status-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--muted); box-shadow: 0 0 8px color-mix(in srgb, var(--muted) 50%, transparent);
+}
+.worker-card.online .status-dot { background: #8ef0a8; box-shadow: 0 0 8px color-mix(in srgb, #8ef0a8 60%, transparent); }
+
+.job-panel .meta-list dd { word-break: break-word; }
+.job-links, .job-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.7rem; }

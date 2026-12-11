@@ -1,10 +1,21 @@
 {{define "card"}}
-<article class="card" data-id="{{.ID}}" data-position="{{.Position}}" data-href="{{.URL}}" data-edit="{{.URL}}?edit=1" tabindex="0">
+<article class="card {{if .Job}}job-card{{end}}" data-id="{{.ID}}" data-position="{{.Position}}" data-kind="{{.Kind}}" data-href="{{.URL}}" data-edit="{{.URL}}?edit=1" tabindex="0">
   <div class="card-top">
     <span class="card-key">{{.Key}}</span>
     {{if .PriorityClass}}<span class="prio {{.PriorityClass}}">{{.PriorityLabel}}</span>{{end}}
   </div>
   <a class="card-title" href="{{.URL}}">{{.Title}}</a>
+  {{if .Job}}
+  <div class="job-badges">
+    <span class="job-status {{lower .Job.LastStatus}}">{{.Job.LastStatus}}</span>
+    {{if .Job.JobType}}<span class="badge">{{.Job.JobType}}</span>{{end}}
+    {{if .Job.Accelerator}}<span class="badge">{{.Job.Accelerator}}</span>{{end}}
+    {{if .Job.WorkerID}}<span class="badge">⚙ {{.Job.WorkerID}}</span>{{end}}
+    {{if .Job.RetryScheduled}}<span class="badge warn">retry scheduled</span>{{end}}
+    {{if gt .Job.Attempts 1}}<span class="badge">attempt {{.Job.Attempts}}</span>{{end}}
+    {{if .Job.GroupID}}<span class="badge">group {{.Job.GroupID}}</span>{{end}}
+  </div>
+  {{end}}
   {{if .Labels}}
   <div class="labels">
     {{range .Labels}}<span class="label" style="--label:{{.Color}}">{{.Name}}</span>{{end}}

@@ -1,8 +1,19 @@
-# Moscovy
+# Scribbles Board
 
-A small, self-hosted, single-user project board — kanban tasks and markdown docs
-side by side, images pasted into either, and projects optionally linked to a
-GitHub repo. One Go binary, one SQLite file, one container.
+Experiment and job board for the Scribbles Cloud AI stack. It is the same Go +
+HTMX board as [Moscovy](../muscovy), run with `BOARD_MODE=ai` so the scheduler's
+jobs, runs, workers and models become cards, columns and linked notes.
+
+Two modes share one codebase:
+
+- **`BOARD_MODE=pm`** — the personal project board: hand-made cards, docs,
+  GitHub repo activity.
+- **`BOARD_MODE=ai`** — everything in `pm` plus automatic job cards from
+  Scribbles events, a Runs table, a Compare view, the worker Fleet, Models and
+  per-job links out to MLflow, Grafana and Loki.
+
+This deployment uses `BOARD_MODE=ai`. The design follows
+`Scribbles Board spec for the AI platform version(1).md` in the parent folder.
 
 Ships dark-first with the **Midnight** palette (`#0D0B1A`) and seven curated
 white / black / red themes plus a fully editable custom theme. The whole UI is
@@ -18,6 +29,9 @@ Go binary ── SQLite (WAL) ── Litestream ── Garage bucket `board-back
    |
    ├── Garage S3 bucket `board-uploads` (images, pdf)
    ├── GitHub REST API (read-only, 10 min cache)
+   ├── Scribbles API  ── GET /events, POST /jobs/{id}/cancel|retry, POST /jobs
+   ├── :8181 webhook listener  ◀── signed POST /hooks/scribbles
+   ├── MLflow / Grafana / Loki links (URL templates)
    └── embedded templates + static assets
 ```
 
@@ -70,6 +84,13 @@ Go binary ── SQLite (WAL) ── Litestream ── Garage bucket `board-back
 - **Single-user auth**: bcrypt password from env, signed `HttpOnly` session
   cookie, CSRF tokens, constant-time bearer token for the JSON API.
 - Optional **ntfy** due-date reminders.
+- **AI mode (this deployment)**: automatic job cards from Scribbles events,
+  status-to-column mapping, a **Needs attention** column, job badges (type,
+  accelerator, worker, attempt), a signed webhook listener on port 8181 with an
+  `?after=` catch-up cursor, a Runs table with filters, a Compare view (metrics
+  plus git commit/seed/hardware), a worker Fleet page, a Models registry, and
+  cancel/retry/submit actions that go through the Scribbles API. Notifications
+  fire on terminal failures and worker offline events.
 
 ### Keyboard shortcuts
 
@@ -208,6 +229,17 @@ All settings are environment variables (see `.env.example`).
 | `S3_REGION` | `garage` | S3 region |
 | `S3_BUCKET` | `board-uploads` | Uploads bucket |
 | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | — | Garage key pair |
+| `BOARD_MODE` | `pm` | `pm` or `ai`; `ai` enables all integration modules |
+| `BOARD_PROJECT_KEY` | `ML` | Project that receives automatic job cards |
+| `BOARD_PROJECT_NAME` | `Scribbles AI` | Display name of that project |
+| `SCRIBBLES_API_URL` | `http://127.0.0.1:8181` | Scribbles API base URL |
+| `SCRIBBLES_API_TOKEN` | blank | Dedicated service token (read + job actions) |
+| `HOOK_LISTEN` | blank | Webhook listener address, e.g. `:8181` |
+| `HOOK_SECRET` | blank | HMAC secret for `X-Scribbles-Signature` |
+| `BOARD_LINK_MLFLOW` | blank | URL template for the MLflow button |
+| `BOARD_LINK_GRAFANA` | blank | URL template for the Grafana dashboard |
+| `BOARD_LINK_LOKI` | blank | URL template for the Loki log query |
+| `BOARD_LINK_WORKERS` | blank | URL template for the worker page |
 | `GITHUB_TOKEN` | blank | Fine-grained, read-only repo metadata token |
 | `BOARD_HUB_URL` | `http://192.168.1.121:9088/hub` | External “Mallard's Hub” sidebar link |
 | `BOARD_SCRIBBLES_URL` | `http://192.168.1.121:8181/main` | External “Scribbles” sidebar link |
@@ -237,6 +269,134 @@ the board and settings does not re-hit GitHub. Use the **Refresh** button in
 the panel (or settings) to force a new fetch. If GitHub is unreachable, the last
 cached snapshot is shown with the error attached; if only one part fails (for
 example the commits call), the rest of the panel still renders.
+
+---
+
+## Scribbles AI mode
+
+`BOARD_MODE=ai` turns the board into the AI job board. The board is a mirror:
+Scribbles Cloud stays the source of truth for job state, MLflow for curves and
+model versions. If the SQLite file is lost, job cards are recreated by
+backfilling `GET /events`; only manual cards and docs need the backup.
+
+### Job status to column
+
+| Scribbles status | Column | Notes |
+|---|---|---|
+| `QUEUED` | Todo | Badge shows the accelerator |
+| `SUBMITTING` | In Progress | Kubernetes path |
+| `RUNNING` | In Progress | Worker, accelerator and attempt badges |
+| `SUCCEEDED` | Done | Final metrics saved in `run_snapshots` |
+| `FAILED` with `retry_scheduled` | In Progress | Badge: `retry scheduled` |
+| `FAILED` terminal | **Needs attention** | Labeled `failed`; ntfy notification |
+| `CANCELLED` | Done | Labeled `cancelled` |
+
+Cards are keyed on `scribbles_job_id`, so applying the same event twice is
+idempotent. The board never drags a job card against the scheduler: job cards
+are excluded from drag and drop, and Cancel / Retry call the Scribbles API. The
+project (`ML` by default) is created with a **Needs attention** column on first
+start.
+
+### Webhook receiver on 8181
+
+The webhook listener starts only when `BOARD_MODE=ai` and `HOOK_LISTEN` is set.
+It is a separate HTTP server from the UI, so it can be firewalled to the
+Scribbles API host. Never publish 8181 to the internet.
+
+```
+POST /hooks/scribbles
+X-Scribbles-Event-Id: evt_000142
+X-Scribbles-Signature: sha256=<hmac of raw body with HOOK_SECRET>
+Content-Type: application/json
+```
+
+The board verifies the HMAC, answers `204` immediately and applies the event
+asynchronously. Bad signatures get `401`. Duplicate `X-Scribbles-Event-Id`
+values are ignored, and an event whose `seq` is not newer than the last applied
+event for that job is ignored. A batch in `{"events":[...]}` form is also
+accepted. The expected event payload is the one in the spec:
+
+```json
+{
+  "id": "evt_000142",
+  "seq": 142,
+  "type": "job.running",
+  "at": "2026-12-11T14:03:22Z",
+  "job": {
+    "id": 21, "type": "mnist_mlp", "status": "RUNNING",
+    "attempt": 1, "worker_id": "mallard-server2",
+    "accelerator": "cuda", "group_id": null, "title": "mnist 1650 test"
+  }
+}
+```
+
+Event types used: `job.created`, `job.running`, `job.metrics`, `job.succeeded`,
+`job.failed`, `job.cancelled`, `worker.online`, `worker.offline`. `job.metrics`
+can carry a `metrics` object; terminal events can also carry `duration_seconds`,
+`hardware`, `git_commit`, `seed`, `mlflow_run_id` and `group_name`.
+
+Send the matching environment to the Scribbles API:
+
+| Side | Settings |
+|---|---|
+| Scribbles API | `BOARD_WEBHOOK_URL=http://<board-host>:8181/hooks/scribbles`, `BOARD_WEBHOOK_SECRET=<HOOK_SECRET>` |
+| Board | `HOOK_LISTEN=:8181`, `HOOK_SECRET=<same secret>` |
+
+### Catch-up cursor
+
+On startup and every 60 seconds the board calls `GET {SCRIBBLES_API_URL}/events?after=<cursor>`
+and applies anything the webhook missed. The cursor is the highest event `seq`
+and is stored in the `sync_state` table, so a restart resumes where it stopped.
+If the Scribbles API is unreachable, the card data already on the board stays
+visible and the error is recorded on the next successful sync.
+
+### Views and actions
+
+- **Board**: normal kanban plus the Needs attention column, job badges and
+  scheduler-owned cards.
+- **Runs** (`/runs`): sortable job table with group, worker and status filters,
+  duration and the primary final metric.
+- **Compare** (`/compare`): pick up to six runs, compare final metrics side by
+  side plus a reproducibility block (job type, worker, hardware, duration,
+  commit, seed).
+- **Fleet** (`/fleet`): worker online status, job slots, free RAM/VRAM and last
+  heartbeat, plus active and queued jobs.
+- **Models** (`/models`): registered model versions with source job, MLflow
+  link and artifact URI.
+- **Item page**: a job panel with the scheduler fields and buttons for MLflow
+  run, Grafana dashboard, Loki logs and the worker page, built from
+  `BOARD_LINK_*` templates (`{job_id}`, `{run_id}`, `{worker_id}`,
+  `{group_id}`). Empty templates hide the button. **Write-up** creates a doc
+  pre-filled with the config, metrics, reproducibility fields and links.
+- **Submit**: `/runs` has a submit-from-template form that posts the type and
+  JSON config to the Scribbles API; it can save the config back as a template.
+
+All actions call the Scribbles API with `SCRIBBLES_API_TOKEN`. The board does
+not keep job state it cannot re-derive.
+
+### Notifications and metrics
+
+ntfy messages are sent for terminal job failures, worker offline events and
+when every job in a group has finished. `/metrics` adds:
+
+```
+scribbles_sync_cursor
+scribbles_sync_lag_seconds
+scribbles_events_applied
+scribbles_events_errors
+scribbles_jobs_failed_total
+```
+
+Alert on sync lag through the existing Alertmanager.
+
+### What is not implemented yet
+
+The webhook listener and event cursor are implemented, but the Scribbles side
+(events outbox, dispatcher, `GET /events`, the extra job columns) still has to
+ship for live events. The board does not implement the checkpoint browser,
+dataset registry, energy per run, or the dead-letter view; the Spec marks those
+as later work. The "no compatible worker" explanation is limited to what the
+worker heartbeat reports.
 
 ---
 
@@ -305,6 +465,11 @@ All routes require `Authorization: Bearer <BOARD_API_TOKEN>`.
 | `GET` | `/api/v1/projects/{id}/github` |
 | `POST` | `/api/v1/capture` |
 | `GET` | `/api/v1/export` |
+| `GET` | `/api/v1/jobs` |
+| `GET` | `/api/v1/runs` |
+| `GET` | `/api/v1/workers` |
+| `GET` | `/api/v1/models` |
+| `GET` | `/api/v1/sync` |
 
 Examples:
 
@@ -409,7 +574,10 @@ docker compose start board litestream
 - Garage credentials and `GITHUB_TOKEN` stay in the backend environment. The
   compose stack does not publish Garage’s ports.
 - Run behind a TLS reverse proxy; do not expose port 8080 directly to the
-  internet.
+  internet. In AI mode, keep port 8181 on the LAN and let only the Scribbles API
+  host reach it.
+- Webhook bodies are authenticated with an HMAC-SHA256 signature and compared in
+  constant time; the secret never reaches the browser.
 - Rotate the sample password, API token and Garage secrets before production.
 
 ---
@@ -426,12 +594,15 @@ internal/
   github/             repo list + activity client, memory/SQLite caches
   markdown/           goldmark + bluemonday, wiki/item links, checklist counts
   storage/            Garage S3 + local-filesystem fallback
-  store/              all SQLite queries
+  scribbles/          Scribbles API client, HMAC verification, event mapping,
+                      catch-up loop and job-card processor
+  store/              all SQLite queries (items, docs, jobs, runs, workers)
   web/                routes, handlers, JSON API, export, themes, templates
     templates/        layout, partials, pages
     static/           app.css, app.js, embedded htmx + Sortable, icon,
                       muscovy.png and the bundled JetBrains Nerd Font files
-migrations/           numbered .sql files, applied at startup
+migrations/           numbered .sql files, applied at startup (002_ai.sql adds
+                      job links, groups, snapshots, models, workers, sync state)
 garage.toml           Garage single-node config
 litestream.yml        SQLite → Garage replication
 docker/garage-init.sh Garage backup-bucket bootstrap script
@@ -442,6 +613,8 @@ Dockerfile            multi-stage static build + garage-init target
 ## Limitations / non-goals
 
 Multi-user accounts, permissions, real-time collaboration, two-way GitHub sync,
-webhooks, custom fields and sprints are intentionally out of scope. Notifications
-are limited to optional ntfy due-date reminders. The GitHub integration is
-read-only.
+custom fields and sprints are intentionally out of scope. Notifications are ntfy
+only. The GitHub integration is read-only, and the board never writes job state
+on its own: every change comes from a Scribbles event or an API action. The
+checkpoint browser, dataset registry, energy monitoring and dead-letter view
+described in "later" in the spec are not built yet.

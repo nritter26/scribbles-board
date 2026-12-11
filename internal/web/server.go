@@ -1,11 +1,13 @@
-// Package web implements the Moscovy HTTP UI, fragments and JSON API.
+// Package web implements the Scribbles Board HTTP UI, fragments and JSON API.
 package web
 
 import (
 	"context"
 	"embed"
+	"encoding/json"
 	"fmt"
 	"html/template"
+	"io"
 	"io/fs"
 	"log"
 	"net/http"
@@ -15,13 +17,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"moscovy/internal/auth"
-	"moscovy/internal/config"
-	"moscovy/internal/db"
-	"moscovy/internal/github"
-	"moscovy/internal/markdown"
-	"moscovy/internal/storage"
-	"moscovy/internal/store"
+	"scribbles/internal/auth"
+	"scribbles/internal/config"
+	"scribbles/internal/db"
+	"scribbles/internal/github"
+	"scribbles/internal/markdown"
+	"scribbles/internal/scribbles"
+	"scribbles/internal/storage"
+	"scribbles/internal/store"
 )
 
 //go:embed templates/*.html templates/pages/*.html static/* static/fonts/*
@@ -37,6 +40,12 @@ type Server struct {
 	gh      *github.Client
 	auth    *auth.Manager
 
+	// AI mode: job cards, catch-up sync and the webhook processor.
+	jobs      *scribbles.Processor
+	scrib     *scribbles.Client
+	aiProject store.Project
+	links     scribbles.Links
+
 	mux    *http.ServeMux
 	pages  map[string]*template.Template
 	frag   *template.Template
@@ -50,7 +59,7 @@ type Server struct {
 	version  string
 }
 
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 // New opens the database, builds services and templates.
 func New(cfg config.Config) (*Server, error) {
@@ -80,6 +89,7 @@ func New(cfg config.Config) (*Server, error) {
 		d.Close()
 		return nil, err
 	}
+	s.setupAI()
 	s.refreshTitles(context.Background())
 	s.routes()
 	return s, nil
@@ -87,6 +97,99 @@ func New(cfg config.Config) (*Server, error) {
 
 // Close releases resources.
 func (s *Server) Close() { _ = s.db.Close() }
+
+// setupAI prepares the AI integration when BOARD_MODE=ai.
+func (s *Server) setupAI() {
+	if !s.cfg.AI() {
+		return
+	}
+	p, err := s.store.EnsureProject(context.Background(), s.cfg.ProjectKey, s.cfg.ProjectName)
+	if err != nil {
+		s.logger.Printf("ai: prepare project: %v", err)
+		return
+	}
+	s.aiProject = p
+	s.links = scribbles.Links{
+		MLflow: s.cfg.LinkMLflow, Grafana: s.cfg.LinkGrafana,
+		Loki: s.cfg.LinkLoki, Workers: s.cfg.LinkWorkers,
+	}
+	s.scrib = scribbles.NewClient(s.cfg.ScribblesAPIURL, s.cfg.ScribblesAPIToken)
+	s.jobs = scribbles.NewProcessor(s.store, s.scrib, scribbles.Options{
+		ProjectID:     p.ID,
+		LinkTemplates: s.links,
+		NtfyURL:       s.cfg.NtfyURL,
+		NtfyTopic:     s.cfg.NtfyTopic,
+		Logger:        s.logger,
+	})
+}
+
+// StartAI runs the event catch-up loop. The webhook listener is served by the
+// hook handler on its own address.
+func (s *Server) StartAI(ctx context.Context) {
+	if s.jobs == nil {
+		return
+	}
+	go s.jobs.Run(ctx, time.Minute)
+}
+
+// HookHandler serves the Scribbles webhook listener. It only accepts signed
+// calls and answers fast, deferring card updates to a goroutine.
+func (s *Server) HookHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"ok","listener":"hooks"}`))
+	})
+	mux.HandleFunc("POST /hooks/scribbles", func(w http.ResponseWriter, r *http.Request) {
+		if s.jobs == nil {
+			http.Error(w, "ai mode is disabled", http.StatusNotFound)
+			return
+		}
+		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		if err != nil {
+			http.Error(w, "bad body", http.StatusBadRequest)
+			return
+		}
+		if !scribbles.VerifySignature(s.cfg.HookSecret, body, r.Header.Get("X-Scribbles-Signature")) {
+			s.logger.Printf("hooks: rejected signature from %s", r.RemoteAddr)
+			http.Error(w, "invalid signature", http.StatusUnauthorized)
+			return
+		}
+		events, err := decodeHookBody(body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			for _, ev := range events {
+				if err := s.jobs.Apply(ctx, ev); err != nil {
+					s.logger.Printf("hooks: apply %s: %v", ev.ID, err)
+				}
+			}
+		}()
+	})
+	return mux
+}
+
+func decodeHookBody(body []byte) ([]scribbles.Event, error) {
+	var one scribbles.Event
+	if err := json.Unmarshal(body, &one); err == nil && one.ID != "" {
+		return []scribbles.Event{one}, nil
+	}
+	var batch struct {
+		Events []scribbles.Event `json:"events"`
+	}
+	if err := json.Unmarshal(body, &batch); err != nil {
+		return nil, fmt.Errorf("invalid event payload")
+	}
+	if len(batch.Events) == 0 {
+		return nil, fmt.Errorf("no events in payload")
+	}
+	return batch.Events, nil
+}
 
 // Store exposes the store (used by the reminder worker).
 func (s *Server) Store() *store.Store { return s.store }
@@ -103,6 +206,9 @@ func (s *Server) loadTemplates() error {
 			return done * 100 / total
 		},
 		"lower": strings.ToLower,
+		"jobStatuses": func() []string {
+			return jobStatuses
+		},
 		"upper": strings.ToUpper,
 		"repeat": func(s string, n int) string {
 			if n < 0 {
@@ -189,6 +295,12 @@ func (s *Server) routes() {
 	s.ui("GET /export", s.handleExportUI)
 	s.ui("GET /palette", s.handlePalette)
 
+	// AI views (available when BOARD_MODE=ai).
+	s.ui("GET /runs", s.handleRuns)
+	s.ui("GET /compare", s.handleCompare)
+	s.ui("GET /fleet", s.handleFleet)
+	s.ui("GET /models", s.handleModels)
+
 	// Project actions.
 	s.ui("POST /projects", s.handleProjectCreate)
 	s.ui("POST /projects/{key}/settings", s.handleProjectUpdate)
@@ -234,6 +346,13 @@ func (s *Server) routes() {
 	// Capture.
 	s.ui("POST /capture", s.handleCapture)
 
+	// AI actions.
+	s.ui("POST /models", s.handleModelCreate)
+	s.ui("POST /jobs/submit", s.handleJobSubmit)
+	s.ui("POST /items/{id}/job/cancel", s.handleJobCancel)
+	s.ui("POST /items/{id}/job/retry", s.handleJobRetry)
+	s.ui("POST /items/{id}/job/writeup", s.handleJobWriteup)
+
 	// Operational endpoints.
 	s.mux.HandleFunc("GET /healthz", s.handleHealth)
 	s.mux.HandleFunc("GET /metrics", s.handleMetrics)
@@ -262,6 +381,11 @@ func (s *Server) routes() {
 	s.api("GET /api/v1/projects/{id}/github", s.apiProjectGitHub)
 	s.api("POST /api/v1/capture", s.apiCapture)
 	s.api("GET /api/v1/export", s.handleExportAPI)
+	s.api("GET /api/v1/jobs", s.apiJobs)
+	s.api("GET /api/v1/runs", s.apiRuns)
+	s.api("GET /api/v1/workers", s.apiWorkers)
+	s.api("GET /api/v1/models", s.apiModels)
+	s.api("GET /api/v1/sync", s.apiSync)
 }
 
 // Handler returns the root handler with logging, recovery and security
@@ -427,6 +551,8 @@ type PageData struct {
 	Version      string
 	HubURL       string
 	ScribblesURL string
+	AI           bool
+	Mode         string
 	Data         any
 	Now          string
 }
@@ -441,6 +567,8 @@ func (s *Server) baseData(r *http.Request, title string) PageData {
 		Version:      s.version,
 		HubURL:       s.cfg.HubURL,
 		ScribblesURL: s.cfg.ScribblesURL,
+		AI:           s.cfg.AI(),
+		Mode:         s.cfg.Mode,
 		Now:          time.Now().Format("Mon, Jan 2"),
 		Authed:       r.Context().Value(authedKey) == true,
 	}

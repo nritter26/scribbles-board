@@ -1,8 +1,8 @@
-# Moscovy stack: board + Garage (S3) + Litestream backup.
+# Scribbles Board stack: AI board + Garage (S3) + Litestream backup.
 # Deploy as a Portainer stack (or `docker compose up -d --build`).
 # .env is loaded automatically from this directory.
 
-name: moscovy
+name: scribbles-board
 
 services:
   board:
@@ -10,11 +10,14 @@ services:
       context: .
       dockerfile: Dockerfile
     image: moscovy:latest
-    container_name: moscovy
+    container_name: scribbles-board
     restart: unless-stopped
     init: true
     environment:
       BOARD_ADDR: ":8080"
+      BOARD_MODE: ${BOARD_MODE:-ai}
+      BOARD_PROJECT_KEY: ${BOARD_PROJECT_KEY:-ML}
+      BOARD_PROJECT_NAME: ${BOARD_PROJECT_NAME:-Scribbles AI}
       BOARD_DB_PATH: /data/board.db
       BOARD_DATA_DIR: /data
       BOARD_PASSWORD_HASH: ${BOARD_PASSWORD_HASH}
@@ -30,8 +33,19 @@ services:
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-20}
       NTFY_URL: ${NTFY_URL:-}
       NTFY_TOPIC: ${NTFY_TOPIC:-}
+      SCRIBBLES_API_URL: ${SCRIBBLES_API_URL:-http://192.168.1.121:8181}
+      SCRIBBLES_API_TOKEN: ${SCRIBBLES_API_TOKEN:-}
+      HOOK_LISTEN: ${HOOK_LISTEN:-:8181}
+      HOOK_SECRET: ${HOOK_SECRET:-}
+      BOARD_LINK_MLFLOW: ${BOARD_LINK_MLFLOW:-}
+      BOARD_LINK_GRAFANA: ${BOARD_LINK_GRAFANA:-}
+      BOARD_LINK_LOKI: ${BOARD_LINK_LOKI:-}
+      BOARD_LINK_WORKERS: ${BOARD_LINK_WORKERS:-}
     ports:
       - "8080:8080"
+      # Webhook listener. Keep it LAN-only and let only the Scribbles API
+      # host reach it; never expose this port to the internet.
+      - "8181:8181"
     volumes:
       - board-data:/data
     depends_on:
@@ -44,11 +58,11 @@ services:
       retries: 5
       start_period: 20s
     networks:
-      - moscovy
+      - scribbles
 
   garage:
     image: dxflrs/garage:v2.6.0
-    container_name: moscovy-garage
+    container_name: scribbles-board-garage
     restart: unless-stopped
     command: ["/garage", "-c", "/etc/garage.toml", "server", "--single-node", "--default-bucket"]
     environment:
@@ -69,7 +83,7 @@ services:
       retries: 10
       start_period: 20s
     networks:
-      - moscovy
+      - scribbles
 
   # One-shot: creates the backup bucket and grants the uploads key access.
   # Garage v2.6's --single-node bootstraps the layout and the uploads bucket.
@@ -80,8 +94,8 @@ services:
       context: .
       dockerfile: Dockerfile
       target: garage-init
-    image: moscovy-garage-init:latest
-    container_name: moscovy-garage-init
+    image: scribbles-garage-init:latest
+    container_name: scribbles-board-garage-init
     restart: "no"
     depends_on:
       garage:
@@ -97,7 +111,7 @@ services:
   # Continuous SQLite replication to the board-backups bucket.
   litestream:
     image: litestream/litestream:0.3
-    container_name: moscovy-litestream
+    container_name: scribbles-board-litestream
     restart: unless-stopped
     command: ["replicate", "-config", "/etc/litestream.yml"]
     depends_on:
@@ -112,7 +126,7 @@ services:
       - board-data:/data
       - ./litestream.yml:/etc/litestream.yml:ro
     networks:
-      - moscovy
+      - scribbles
 
 volumes:
   board-data:
@@ -120,5 +134,5 @@ volumes:
   garage-data:
 
 networks:
-  moscovy:
+  scribbles:
     driver: bridge

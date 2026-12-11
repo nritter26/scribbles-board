@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"moscovy/internal/db"
+	"scribbles/internal/db"
 )
 
 // ErrNotFound is returned when a row does not exist.

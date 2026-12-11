@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Title}} · Moscovy</title>
+<title>{{.Title}} · Scribbles Board</title>
 <meta name="theme-color" content="{{index .Theme.Vars "bg"}}">
 <meta name="csrf-token" content="{{.CSRF}}">
 <link rel="icon" href="/static/muscovy.png" type="image/png">
@@ -26,7 +26,7 @@
   <aside class="sidebar">
     <a class="brand" href="/">
       <img class="brand-mark" src="/static/muscovy.png" alt="" width="32" height="32">
-      <span class="brand-name">MOSCOVY</span>
+      <span class="brand-name">SCRIBBLES</span>
     </a>
     <nav class="nav">
       <a class="nav-item {{if eq .Path "/"}}active{{end}}" href="/"><span class="nav-icon">◈</span> Dashboard</a>
@@ -37,6 +37,18 @@
       <a class="nav-item {{if eq .Path "/docs"}}active{{end}}" href="/docs"><span class="nav-icon">▤</span> Docs</a>
       <a class="nav-item {{if eq .Path "/search"}}active{{end}}" href="/search"><span class="nav-icon">⌕</span> Search</a>
     </nav>
+
+    {{if .AI}}
+    <div class="side-section">
+      <div class="side-heading"><span>AI stack</span></div>
+      <div class="side-list">
+        <a class="nav-item {{if eq .Path "/runs"}}active{{end}}" href="/runs"><span class="nav-icon">▤</span> Runs</a>
+        <a class="nav-item {{if eq .Path "/compare"}}active{{end}}" href="/compare"><span class="nav-icon">⇄</span> Compare</a>
+        <a class="nav-item {{if eq .Path "/fleet"}}active{{end}}" href="/fleet"><span class="nav-icon">▦</span> Fleet</a>
+        <a class="nav-item {{if eq .Path "/models"}}active{{end}}" href="/models"><span class="nav-icon">◍</span> Models</a>
+      </div>
+    </div>
+    {{end}}
 
     <div class="side-section">
       <div class="side-heading">

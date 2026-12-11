@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"moscovy/internal/config"
-	"moscovy/internal/github"
-	"moscovy/internal/store"
+	"scribbles/internal/config"
+	"scribbles/internal/github"
+	"scribbles/internal/store"
 )
 
 func TestStaticAssetsAreEmbedded(t *testing.T) {

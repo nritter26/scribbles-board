@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"moscovy/internal/store"
+	"scribbles/internal/store"
 )
 
 // StartReminders runs the optional ntfy due-date reminder loop.

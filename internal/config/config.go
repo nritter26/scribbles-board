@@ -1,4 +1,4 @@
-// Package config loads Moscovy configuration from the environment.
+// Package config loads Scribbles Board configuration from the environment.
 package config
 
 import (
@@ -33,6 +33,32 @@ type Config struct {
 
 	NtfyURL   string
 	NtfyTopic string
+
+	// Mode is "pm" for the plain Moscovy board or "ai" for the Scribbles
+	// Board, which adds job cards, runs, fleet and model views.
+	Mode string
+
+	// Scribbles API integration. The board never talks to the scheduler's
+	// database directly; everything goes through this API.
+	ScribblesAPIURL   string
+	ScribblesAPIToken string
+
+	// Webhook listener. It is served on its own address so it can be
+	// firewalled to the Scribbles API host.
+	HookListen string
+	HookSecret string
+
+	// Project that receives automatic job cards in AI mode.
+	ProjectKey  string
+	ProjectName string
+
+	// URL templates for the links shown on job cards. Empty templates hide
+	// the corresponding button. Supported placeholders: {job_id},
+	// {run_id}, {worker_id}, {group_id}.
+	LinkMLflow  string
+	LinkGrafana string
+	LinkLoki    string
+	LinkWorkers string
 }
 
 // Load reads configuration from environment variables. Defaults are chosen so
@@ -54,6 +80,18 @@ func Load() Config {
 		ScribblesURL: externalURL("BOARD_SCRIBBLES_URL", "http://192.168.1.121:8181/main"),
 		NtfyURL:      os.Getenv("NTFY_URL"),
 		NtfyTopic:    os.Getenv("NTFY_TOPIC"),
+
+		Mode:              boardMode(os.Getenv("BOARD_MODE")),
+		ScribblesAPIURL:   strings.TrimRight(env("SCRIBBLES_API_URL", "http://127.0.0.1:8181"), "/"),
+		ScribblesAPIToken: os.Getenv("SCRIBBLES_API_TOKEN"),
+		HookListen:        strings.TrimSpace(os.Getenv("HOOK_LISTEN")),
+		HookSecret:        os.Getenv("HOOK_SECRET"),
+		ProjectKey:        env("BOARD_PROJECT_KEY", "ML"),
+		ProjectName:       env("BOARD_PROJECT_NAME", "Scribbles AI"),
+		LinkMLflow:        linkTemplate("BOARD_LINK_MLFLOW"),
+		LinkGrafana:       linkTemplate("BOARD_LINK_GRAFANA"),
+		LinkLoki:          linkTemplate("BOARD_LINK_LOKI"),
+		LinkWorkers:       linkTemplate("BOARD_LINK_WORKERS"),
 	}
 	mb, err := strconv.ParseInt(env("MAX_UPLOAD_MB", "20"), 10, 64)
 	if err != nil || mb <= 0 {
@@ -74,6 +112,12 @@ func normalizeHash(v string) string {
 	return strings.ReplaceAll(v, "$$", "$")
 }
 
+// AI reports whether the AI integration modules are enabled.
+func (c Config) AI() bool { return c.Mode == "ai" }
+
+// HooksEnabled reports whether the webhook listener should start.
+func (c Config) HooksEnabled() bool { return c.AI() && c.HookListen != "" }
+
 // MaxUploadBytes returns the configured upload limit in bytes.
 func (c Config) MaxUploadBytes() int64 { return c.MaxUploadMB * 1024 * 1024 }
 
@@ -84,6 +128,29 @@ func (c Config) UseS3() bool {
 
 // AuthEnabled reports whether web login is configured.
 func (c Config) AuthEnabled() bool { return strings.TrimSpace(c.PasswordHash) != "" }
+
+// boardMode normalizes BOARD_MODE. Anything unknown falls back to the plain
+// project-management board, which keeps existing deployments unchanged.
+func boardMode(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "ai":
+		return "ai"
+	default:
+		return "pm"
+	}
+}
+
+// linkTemplate reads a URL template. Only absolute http(s) templates are
+// accepted; placeholders in braces are preserved for the template layer.
+func linkTemplate(key string) string {
+	v := strings.TrimSpace(os.Getenv(key))
+	for _, prefix := range []string{"http://", "https://"} {
+		if strings.HasPrefix(v, prefix) {
+			return v
+		}
+	}
+	return ""
+}
 
 func env(key, def string) string {
 	if v := os.Getenv(key); v != "" {

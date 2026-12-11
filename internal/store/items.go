@@ -11,29 +11,32 @@ import (
 
 // Item is a task card.
 type Item struct {
-	ID             int64   `json:"id"`
-	ProjectID      *int64  `json:"project_id"`
-	ProjectKey     string  `json:"project_key"`
-	ProjectName    string  `json:"project_name"`
-	Number         int64   `json:"number"`
-	Title          string  `json:"title"`
-	Body           string  `json:"body"`
-	StateID        *int64  `json:"state_id"`
-	StateName      string  `json:"state_name"`
-	StateGroup     string  `json:"state_group"`
-	Priority       int     `json:"priority"`
-	DueDate        *string `json:"due_date"`
-	Position       float64 `json:"position"`
-	ParentID       *int64  `json:"parent_id"`
-	CreatedAt      string  `json:"created_at"`
-	UpdatedAt      string  `json:"updated_at"`
-	CompletedAt    *string `json:"completed_at"`
-	DeletedAt      *string `json:"deleted_at"`
-	Labels         []Label `json:"labels"`
-	CommentCount   int     `json:"comment_count"`
-	ChecklistDone  int     `json:"checklist_done"`
-	ChecklistTotal int     `json:"checklist_total"`
-	ParentKey      string  `json:"parent_key"`
+	ID             int64    `json:"id"`
+	ProjectID      *int64   `json:"project_id"`
+	ProjectKey     string   `json:"project_key"`
+	ProjectName    string   `json:"project_name"`
+	Number         int64    `json:"number"`
+	Title          string   `json:"title"`
+	Body           string   `json:"body"`
+	StateID        *int64   `json:"state_id"`
+	StateName      string   `json:"state_name"`
+	StateGroup     string   `json:"state_group"`
+	Priority       int      `json:"priority"`
+	DueDate        *string  `json:"due_date"`
+	Position       float64  `json:"position"`
+	ParentID       *int64   `json:"parent_id"`
+	CreatedAt      string   `json:"created_at"`
+	UpdatedAt      string   `json:"updated_at"`
+	CompletedAt    *string  `json:"completed_at"`
+	DeletedAt      *string  `json:"deleted_at"`
+	Kind           string   `json:"kind"`
+	GroupKey       string   `json:"group_key"`
+	Labels         []Label  `json:"labels"`
+	Job            *JobInfo `json:"job,omitempty"`
+	CommentCount   int      `json:"comment_count"`
+	ChecklistDone  int      `json:"checklist_done"`
+	ChecklistTotal int      `json:"checklist_total"`
+	ParentKey      string   `json:"parent_key"`
 }
 
 // Key returns the human identifier, e.g. BOARD-42.
@@ -47,7 +50,7 @@ func (i Item) Key() string {
 
 const itemCols = `i.id, i.project_id, COALESCE(p.key,''), COALESCE(p.name,''), i.number, i.title, i.body,
 	i.state_id, COALESCE(s.name,''), COALESCE(s.grp,'todo'), i.priority, i.due_date, i.position, i.parent_id,
-	i.created_at, i.updated_at, i.completed_at, i.deleted_at,
+	i.created_at, i.updated_at, i.completed_at, i.deleted_at, i.kind, i.group_key,
 	COALESCE(pp.key || '-' || pi.number, '')`
 
 const itemFrom = ` FROM items i
@@ -62,7 +65,7 @@ func scanItem(sc rowScanner) (Item, error) {
 	var due, completed, deleted sql.NullString
 	err := sc.Scan(&it.ID, &projectID, &it.ProjectKey, &it.ProjectName, &it.Number, &it.Title,
 		&it.Body, &stateID, &it.StateName, &it.StateGroup, &it.Priority, &due, &it.Position, &parentID,
-		&it.CreatedAt, &it.UpdatedAt, &completed, &deleted, &it.ParentKey)
+		&it.CreatedAt, &it.UpdatedAt, &completed, &deleted, &it.Kind, &it.GroupKey, &it.ParentKey)
 	if projectID.Valid {
 		it.ProjectID = &projectID.Int64
 	}
@@ -737,7 +740,7 @@ func (s *Store) hydrate(ctx context.Context, items []Item) error {
 		items[i].Labels = byItem[items[i].ID]
 		items[i].CommentCount = counts[items[i].ID]
 	}
-	return nil
+	return s.hydrateJobs(ctx, items)
 }
 
 // addDays adds n days to a YYYY-MM-DD date string.

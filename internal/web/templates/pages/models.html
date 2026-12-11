@@ -1,0 +1,62 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div>
+    <div class="crumbs"><a href="/">Projects</a> / <span>AI stack</span></div>
+    <h1>Models</h1>
+    <p class="muted">Registered versions with their source run and artifact link. MLflow stays the source of truth.</p>
+  </div>
+  <div class="head-actions"><a class="btn ghost" href="/runs">Runs</a></div>
+</div>
+
+{{if .Models}}
+<div class="table-wrap">
+<table class="data-table">
+  <thead><tr><th>Model</th><th>Version</th><th>Source job</th><th>Artifact</th><th>Updated</th></tr></thead>
+  <tbody>
+  {{range .Models}}
+  <tr>
+    <td>{{.Name}}</td>
+    <td><span class="key-badge">{{.Version}}</span></td>
+    <td>{{if .SourceJobID}}<code>#{{deref .SourceJobID}}</code>{{else}}—{{end}}</td>
+    <td>
+      {{if .MLFlowURL}}<a href="{{.MLFlowURL}}" target="_blank" rel="noopener">MLflow ↗</a>{{end}}
+      {{if .ArtifactURI}}<span class="muted small"> {{.ArtifactURI}}</span>{{end}}
+      {{if and (not .MLFlowURL) (not .ArtifactURI)}}—{{end}}
+    </td>
+    <td class="muted small">{{relTime .UpdatedAt}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+<div class="empty-state">
+  <h2>No models registered</h2>
+  <p class="muted">Register a version below with the job that produced it and its artifact location.</p>
+</div>
+{{end}}
+
+<details class="panel submit-panel">
+  <summary>Register a model version</summary>
+  <form method="post" action="/models" class="stack">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <div class="form-row">
+      <label>Name <input name="name" placeholder="mnist-mlp" required autocomplete="off"></label>
+      <label>Version <input name="version" placeholder="v1" autocomplete="off"></label>
+      <label>Source job
+        <select name="source_job_id">
+          <option value="">None</option>
+          {{range .Runs}}<option value="{{.Job.ScribblesJobID}}">#{{.Job.ScribblesJobID}} · {{.Title}}</option>{{end}}
+        </select>
+      </label>
+    </div>
+    <div class="form-row">
+      <label>MLflow URL <input name="mlflow_url" type="url" placeholder="http://mlflow/#/models/…" autocomplete="off"></label>
+      <label>Artifact URI <input name="artifact_uri" placeholder="s3://models/mnist/v1" autocomplete="off"></label>
+    </div>
+    <div class="dialog-actions"><button class="btn primary small" type="submit">Save version</button></div>
+  </form>
+</details>
+{{end}}
+{{end}}

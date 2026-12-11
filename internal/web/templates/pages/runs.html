@@ -1,0 +1,83 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div>
+    <div class="crumbs"><a href="/">Projects</a> / <span>AI stack</span></div>
+    <h1>Runs <span class="key-badge">jobs</span></h1>
+    <p class="muted">Every Scribbles job as a card. Status comes from the scheduler; the board stores nothing it cannot re-derive.</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn ghost" href="/compare">⇄ Compare</a>
+    <a class="btn ghost" href="/fleet">▦ Fleet</a>
+    <a class="btn ghost" href="/models">◍ Models</a>
+  </div>
+</div>
+
+<form class="filter-bar" method="get" action="/runs">
+  <label class="inline-label">Group
+    <select name="group">
+      <option value="">All groups</option>
+      {{range .Groups}}<option value="{{.GroupID}}" {{if eq $.Data.GroupID .GroupID}}selected{{end}}>{{.GroupID}}{{if .Name}} · {{.Name}}{{end}}</option>{{end}}
+    </select>
+  </label>
+  <label class="inline-label">Worker
+    <select name="worker">
+      <option value="">Any worker</option>
+      {{range .Workers}}<option value="{{.ID}}" {{if eq $.Data.WorkerID .ID}}selected{{end}}>{{.ID}}{{if not .Online}} (offline){{end}}</option>{{end}}
+    </select>
+  </label>
+  <label class="inline-label">Status
+    <select name="status">
+      <option value="">Any status</option>
+      {{range $s := jobStatuses}}<option value="{{$s}}" {{if eq $.Data.Status $s}}selected{{end}}>{{$s}}</option>{{end}}
+    </select>
+  </label>
+  <button class="btn small ghost" type="submit">Filter</button>
+  <a class="btn small ghost" href="/runs">Reset</a>
+</form>
+
+<details class="panel submit-panel">
+  <summary>Submit a job from a template</summary>
+  <form method="post" action="/jobs/submit" class="stack">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <div class="form-row">
+      <label>Template / job type <input name="template" placeholder="mnist_mlp" required autocomplete="off"></label>
+      <label>Title <input name="title" placeholder="mnist 1650 test" autocomplete="off"></label>
+    </div>
+    <label>Config (JSON)
+      <textarea name="config" rows="5" spellcheck="false" placeholder='{"epochs": 5, "seed": 42}'></textarea>
+    </label>
+    <label class="check"><input type="checkbox" name="save_template" value="1"> Save this config as a template</label>
+    <div class="dialog-actions"><button class="btn primary small" type="submit">Submit job</button></div>
+  </form>
+</details>
+
+{{if .Runs}}
+<div class="table-wrap">
+<table class="data-table runs-table">
+  <thead>
+    <tr><th>Job</th><th>Type</th><th>Status</th><th>Worker</th><th>Duration</th><th>Final metric</th><th>Group</th></tr>
+  </thead>
+  <tbody>
+  {{range .Runs}}
+  <tr>
+    <td><a href="{{.URL}}">{{.Key}}</a> <span class="muted small">{{.Title}}</span></td>
+    <td>{{if .Job.JobType}}<code>{{.Job.JobType}}</code>{{else}}—{{end}}</td>
+    <td><span class="job-status {{lower .Job.LastStatus}}">{{.Job.LastStatus}}</span></td>
+    <td>{{if .Job.WorkerID}}{{.Job.WorkerID}}{{else}}—{{end}}</td>
+    <td>{{.DurationLabel}}</td>
+    <td>{{.PrimaryMetric}}</td>
+    <td>{{if .Job.GroupID}}<code>{{.Job.GroupID}}</code>{{else}}—{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+<div class="empty-state">
+  <h2>No job cards yet</h2>
+  <p class="muted">Cards appear when Scribbles sends an event to <code>/hooks/scribbles</code> or the 60 second catch-up finds new jobs.</p>
+</div>
+{{end}}
+{{end}}
+{{end}}

@@ -1,4 +1,4 @@
-// Command board runs the Moscovy server and the quick-capture CLI.
+// Command board runs the Scribbles Board server and the quick-capture CLI.
 package main
 
 import (
@@ -18,8 +18,8 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	"moscovy/internal/config"
-	"moscovy/internal/web"
+	"scribbles/internal/config"
+	"scribbles/internal/web"
 )
 
 func main() {
@@ -38,7 +38,7 @@ func main() {
 			}
 			return
 		case "version", "--version", "-v":
-			fmt.Println("moscovy " + web.Version)
+			fmt.Println("scribbles-board " + web.Version)
 			return
 		case "help", "--help", "-h":
 			usage()
@@ -49,7 +49,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Println(`Moscovy - self-hosted kanban board
+	fmt.Println(`Scribbles Board - experiment and job board for the Scribbles AI stack
 
 Usage:
   board                      start the server
@@ -87,6 +87,7 @@ func runServer() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	srv.StartReminders(ctx)
+	srv.StartAI(ctx)
 
 	httpSrv := &http.Server{
 		Addr:              cfg.Addr,
@@ -98,11 +99,32 @@ func runServer() {
 			log.Fatalf("listen: %v", err)
 		}
 	}()
-	log.Printf("Moscovy %s listening on %s (db=%s, storage=%s)", web.Version, cfg.Addr, cfg.DBPath, storageLabel(cfg))
+	log.Printf("Scribbles Board %s listening on %s (mode=%s, db=%s, storage=%s)", web.Version, cfg.Addr, cfg.Mode, cfg.DBPath, storageLabel(cfg))
+
+	var hookSrv *http.Server
+	if cfg.HooksEnabled() {
+		hookSrv = &http.Server{
+			Addr:              cfg.HookListen,
+			Handler:           srv.HookHandler(),
+			ReadHeaderTimeout: 5 * time.Second,
+		}
+		go func() {
+			if err := hookSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Fatalf("hook listen: %v", err)
+			}
+		}()
+		log.Printf("Scribbles webhook listener on %s", cfg.HookListen)
+	} else if cfg.AI() {
+		log.Printf("Scribbles webhook listener disabled (set HOOK_LISTEN and HOOK_SECRET)")
+	}
+
 	<-ctx.Done()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(shutdownCtx)
+	if hookSrv != nil {
+		_ = hookSrv.Shutdown(shutdownCtx)
+	}
 }
 
 func storageLabel(cfg config.Config) string {

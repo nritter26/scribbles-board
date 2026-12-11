@@ -1,0 +1,56 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div>
+    <div class="crumbs"><a href="/runs">Runs</a> / <span>Compare</span></div>
+    <h1>Compare runs</h1>
+    <p class="muted">Pick 2 to 6 runs. Metrics are the final values recorded by Scribbles; full curves live in MLflow.</p>
+  </div>
+  <div class="head-actions"><a class="btn ghost" href="/runs">← Runs</a></div>
+</div>
+
+<form class="panel compare-picker" method="get" action="/compare">
+  <div class="compare-options">
+    {{range .All}}
+    <label class="check">
+      <input type="checkbox" name="ids" value="{{.Job.ScribblesJobID}}">
+      <span><a href="{{.URL}}">{{.Key}}</a> · {{.Job.JobType}} · {{.Job.LastStatus}}</span>
+    </label>
+    {{else}}
+    <p class="muted">No runs to compare yet.</p>
+    {{end}}
+  </div>
+  <div class="dialog-actions">
+    <button class="btn primary small" type="submit">Compare selected</button>
+    <span class="muted small">Results are limited to the first 6 selected runs.</span>
+  </div>
+</form>
+
+{{if .Runs}}
+<div class="table-wrap">
+<table class="data-table compare-table">
+  <thead>
+    <tr>
+      <th>Metric</th>
+      {{range .Runs}}<th><a href="{{.URL}}">{{.Key}}</a><br><span class="muted small">{{.Title}}</span></th>{{end}}
+    </tr>
+  </thead>
+  <tbody>
+    {{range .Rows}}
+    <tr><th scope="row">{{.Label}}</th>{{range .Values}}<td>{{.}}</td>{{end}}</tr>
+    {{end}}
+    <tr class="compare-sep"><th scope="row" colspan="{{add (len .Runs) 1}}">Reproducibility</th></tr>
+    {{range .Detail}}
+    <tr><th scope="row">{{.Label}}</th>{{range .Values}}<td>{{.}}</td>{{end}}</tr>
+    {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+<div class="empty-state">
+  <h2>Nothing selected</h2>
+  <p class="muted">Choose runs above, or finish a job so it gets a snapshot to compare.</p>
+</div>
+{{end}}
+{{end}}
+{{end}}

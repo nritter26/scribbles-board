@@ -1,7 +1,7 @@
 {{define "content"}}
 {{with .Data}}
 <div class="login-card">
-  <div class="login-brand"><img class="brand-mark" src="/static/muscovy.png" alt="" width="36" height="36"><span class="brand-name">MOSCOVY</span></div>
+  <div class="login-brand"><img class="brand-mark" src="/static/muscovy.png" alt="" width="36" height="36"><span class="brand-name">SCRIBBLES BOARD</span></div>
   <p class="muted">Sign in to your board.</p>
   {{if .Error}}<div class="flash error">{{.Error}}</div>{{end}}
   <form method="post" action="/login" class="stack">

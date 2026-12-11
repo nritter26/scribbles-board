@@ -1,0 +1,439 @@
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+
+	"scribbles/internal/scribbles"
+	"scribbles/internal/store"
+)
+
+var jobStatuses = []string{"QUEUED", "SUBMITTING", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED"}
+
+func (s *Server) aiReady(w http.ResponseWriter, r *http.Request) bool {
+	if !s.cfg.AI() || s.jobs == nil {
+		http.NotFound(w, r)
+		return false
+	}
+	return true
+}
+
+func (s *Server) handleRuns(w http.ResponseWriter, r *http.Request) {
+	if !s.aiReady(w, r) {
+		return
+	}
+	ctx := r.Context()
+	q := r.URL.Query()
+	f := store.JobFilter{
+		GroupID:  strings.TrimSpace(q.Get("group")),
+		WorkerID: strings.TrimSpace(q.Get("worker")),
+		Status:   strings.ToUpper(strings.TrimSpace(q.Get("status"))),
+		Limit:    200,
+	}
+	runs, _ := s.store.ListJobs(ctx, f)
+	groups, _ := s.store.ListGroups(ctx)
+	workers, _ := s.store.ListWorkers(ctx)
+	s.render(w, r, "runs", "Runs", RunsView{
+		Runs: runs, Groups: groups, Workers: workers,
+		MetricKeys: store.ListRunMetrics(runs),
+		GroupID:    f.GroupID, WorkerID: f.WorkerID, Status: f.Status,
+		AIEnabled: s.cfg.AI(),
+	})
+}
+
+func (s *Server) handleCompare(w http.ResponseWriter, r *http.Request) {
+	if !s.aiReady(w, r) {
+		return
+	}
+	ctx := r.Context()
+	q := r.URL.Query()
+	raw := strings.TrimSpace(strings.Join(q["ids"], ","))
+	var ids []int64
+	for _, part := range strings.Split(raw, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if id, err := strconv.ParseInt(part, 10, 64); err == nil && id > 0 {
+			ids = append(ids, id)
+		}
+		if len(ids) >= 6 {
+			break
+		}
+	}
+	all, _ := s.store.ListJobs(ctx, store.JobFilter{Limit: 100})
+	selected := all
+	if len(ids) > 0 {
+		selected = nil
+		for _, id := range ids {
+			for _, row := range all {
+				if row.Job.ScribblesJobID == id {
+					selected = append(selected, row)
+					break
+				}
+			}
+		}
+	}
+	if len(selected) > 6 {
+		selected = selected[:6]
+	}
+	if raw == "" {
+		// Default to the most recent finished runs, newest first.
+		var finished []store.JobRow
+		for _, row := range all {
+			if row.Snapshot != nil {
+				finished = append(finished, row)
+			}
+			if len(finished) >= 6 {
+				break
+			}
+		}
+		selected = finished
+	}
+	keys := store.ListRunMetrics(selected)
+	var chosen []int64
+	for _, row := range selected {
+		chosen = append(chosen, row.Job.ScribblesJobID)
+	}
+	sort.SliceStable(chosen, func(i, j int) bool { return chosen[i] < chosen[j] })
+	s.render(w, r, "compare", "Compare runs", CompareView{
+		Runs: selected, Rows: compareRows(selected, keys), Detail: detailRows(selected),
+		MetricKeys: keys, All: all, AIEnabled: s.cfg.AI(),
+	})
+}
+
+func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
+	if !s.aiReady(w, r) {
+		return
+	}
+	ctx := r.Context()
+	workers, _ := s.store.ListWorkers(ctx)
+	active, _ := s.store.ListJobs(ctx, store.JobFilter{Status: "RUNNING", Limit: 100})
+	queued, _ := s.store.ListJobs(ctx, store.JobFilter{Status: "QUEUED", Limit: 100})
+	jobs := append(active, queued...)
+	online := 0
+	for _, w := range workers {
+		if w.Online {
+			online++
+		}
+	}
+	s.render(w, r, "fleet", "Fleet", FleetView{
+		Workers: workers, Jobs: jobs, Online: online,
+		Offline: len(workers) - online, AIEnabled: s.cfg.AI(),
+	})
+}
+
+func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
+	if !s.aiReady(w, r) {
+		return
+	}
+	ctx := r.Context()
+	models, _ := s.store.ListModels(ctx)
+	runs, _ := s.store.ListJobs(ctx, store.JobFilter{Limit: 100})
+	s.render(w, r, "models", "Models", ModelsView{
+		Models: models, Runs: runs, AIEnabled: s.cfg.AI(),
+	})
+}
+
+func (s *Server) handleModelCreate(w http.ResponseWriter, r *http.Request) {
+	if !s.aiReady(w, r) {
+		return
+	}
+	target := "/models"
+	ctx := r.Context()
+	m := store.Model{
+		Name:        strings.TrimSpace(r.PostFormValue("name")),
+		Version:     strings.TrimSpace(r.PostFormValue("version")),
+		MLFlowURL:   strings.TrimSpace(r.PostFormValue("mlflow_url")),
+		ArtifactURI: strings.TrimSpace(r.PostFormValue("artifact_uri")),
+	}
+	if v := strings.TrimSpace(r.PostFormValue("source_job_id")); v != "" {
+		if id, err := strconv.ParseInt(v, 10, 64); err == nil {
+			m.SourceJobID = &id
+		}
+	}
+	if _, err := s.store.CreateModel(ctx, m); err != nil {
+		s.errorRedirect(w, r, target, err)
+		return
+	}
+	s.flashRedirect(w, r, target, "Model version saved")
+}
+
+// jobForItem resolves the scheduler job behind a card.
+func (s *Server) jobForItem(r *http.Request) (store.Item, store.JobInfo, error) {
+	id, ok := paramInt(r, "id")
+	if !ok {
+		return store.Item{}, store.JobInfo{}, errors.New("bad item id")
+	}
+	it, err := s.store.GetItem(r.Context(), id)
+	if err != nil {
+		return it, store.JobInfo{}, err
+	}
+	if it.Job == nil {
+		return it, store.JobInfo{}, errors.New("card is not linked to a job")
+	}
+	return it, *it.Job, nil
+}
+
+func (s *Server) handleJobCancel(w http.ResponseWriter, r *http.Request) {
+	if !s.aiReady(w, r) {
+		return
+	}
+	target := refererOr(r, "/runs")
+	_, job, err := s.jobForItem(r)
+	if err != nil {
+		s.errorRedirect(w, r, target, err)
+		return
+	}
+	if err := s.scrib.Cancel(r.Context(), job.ScribblesJobID); err != nil {
+		s.errorRedirect(w, r, target, err)
+		return
+	}
+	_ = s.store.SetJobStatus(r.Context(), job.ScribblesJobID, "CANCELLED")
+	s.flashRedirect(w, r, target, "Cancel requested for job #"+strconv.FormatInt(job.ScribblesJobID, 10))
+}
+
+func (s *Server) handleJobRetry(w http.ResponseWriter, r *http.Request) {
+	if !s.aiReady(w, r) {
+		return
+	}
+	target := refererOr(r, "/runs")
+	_, job, err := s.jobForItem(r)
+	if err != nil {
+		s.errorRedirect(w, r, target, err)
+		return
+	}
+	if err := s.scrib.Retry(r.Context(), job.ScribblesJobID); err != nil {
+		s.errorRedirect(w, r, target, err)
+		return
+	}
+	_ = s.store.SetJobStatus(r.Context(), job.ScribblesJobID, "QUEUED")
+	s.flashRedirect(w, r, target, "Retry requested for job #"+strconv.FormatInt(job.ScribblesJobID, 10))
+}
+
+func (s *Server) handleJobSubmit(w http.ResponseWriter, r *http.Request) {
+	if !s.aiReady(w, r) {
+		return
+	}
+	ctx := r.Context()
+	target := "/runs"
+	name := strings.TrimSpace(r.PostFormValue("template"))
+	title := strings.TrimSpace(r.PostFormValue("title"))
+	raw := strings.TrimSpace(r.PostFormValue("config"))
+	if name == "" {
+		s.errorRedirect(w, r, target, errors.New("choose or name a job template"))
+		return
+	}
+	var cfg map[string]any
+	if raw != "" {
+		if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+			s.errorRedirect(w, r, target, errors.New("config must be a JSON object"))
+			return
+		}
+	}
+	payload := map[string]any{"type": name, "config": cfg}
+	if title != "" {
+		payload["title"] = title
+	}
+	job, err := s.scrib.Submit(ctx, payload)
+	if err != nil {
+		s.errorRedirect(w, r, target, err)
+		return
+	}
+	if r.PostFormValue("save_template") != "" && raw != "" {
+		_ = s.store.SaveJobTemplate(ctx, name, raw)
+	}
+	msg := "Submitted " + name
+	if job.ID > 0 {
+		msg += " as job #" + strconv.FormatInt(job.ID, 10)
+	}
+	s.flashRedirect(w, r, target, msg)
+}
+
+// --- JSON API -------------------------------------------------------------
+
+func (s *Server) apiJobs(w http.ResponseWriter, r *http.Request) {
+	if !s.cfg.AI() {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "ai mode is disabled"})
+		return
+	}
+	q := r.URL.Query()
+	f := store.JobFilter{
+		GroupID:  strings.TrimSpace(q.Get("group")),
+		WorkerID: strings.TrimSpace(q.Get("worker")),
+		Status:   strings.ToUpper(strings.TrimSpace(q.Get("status"))),
+		Limit:    200,
+	}
+	jobs, err := s.store.ListJobs(r.Context(), f)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"jobs": jobs})
+}
+
+func (s *Server) apiRuns(w http.ResponseWriter, r *http.Request) {
+	if !s.cfg.AI() {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "ai mode is disabled"})
+		return
+	}
+	runs, err := s.store.ListJobs(r.Context(), store.JobFilter{Limit: 200})
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"runs": runs, "metrics": store.ListRunMetrics(runs)})
+}
+
+func (s *Server) apiWorkers(w http.ResponseWriter, r *http.Request) {
+	if !s.cfg.AI() {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "ai mode is disabled"})
+		return
+	}
+	workers, err := s.store.ListWorkers(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"workers": workers})
+}
+
+func (s *Server) apiModels(w http.ResponseWriter, r *http.Request) {
+	if !s.cfg.AI() {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "ai mode is disabled"})
+		return
+	}
+	models, err := s.store.ListModels(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"models": models})
+}
+
+func (s *Server) apiSync(w http.ResponseWriter, r *http.Request) {
+	if !s.cfg.AI() || s.jobs == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "ai mode is disabled"})
+		return
+	}
+	state, _ := s.store.GetSyncState(r.Context())
+	stats := s.jobs.Stats()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"mode":           "ai",
+		"project":        s.aiProject.Key,
+		"cursor":         stats.Cursor,
+		"events_applied": stats.Applied,
+		"errors":         stats.Errors,
+		"last_sync":      stats.LastSync,
+		"lag_seconds":    stats.LagSeconds,
+		"last_error":     stats.LastError,
+		"stored_cursor":  state.Cursor,
+	})
+}
+
+// jobPanelData builds the link set for the item page.
+func (s *Server) jobPanelData(it store.Item) scribbles.Links {
+	if it.Job == nil {
+		return scribbles.Links{}
+	}
+	return s.jobLinks(*it.Job)
+}
+
+// handleJobWriteup creates a doc from a finished job, pre-filled with the
+// config, metrics and links. This is the "run write-up from a card" action.
+func (s *Server) handleJobWriteup(w http.ResponseWriter, r *http.Request) {
+	if !s.aiReady(w, r) {
+		return
+	}
+	ctx := r.Context()
+	it, job, err := s.jobForItem(r)
+	if err != nil {
+		s.errorRedirect(w, r, refererOr(r, "/runs"), err)
+		return
+	}
+	links := s.jobLinks(job)
+	var b strings.Builder
+	fmt.Fprintf(&b, "## Run #%d · %s\n\n", job.ScribblesJobID, it.Title)
+	fmt.Fprintf(&b, "- **Type:** `%s`\n", dash(job.JobType))
+	fmt.Fprintf(&b, "- **Status:** %s\n", strings.ToUpper(job.LastStatus))
+	fmt.Fprintf(&b, "- **Worker:** `%s`\n", dash(job.WorkerID))
+	fmt.Fprintf(&b, "- **Accelerator:** %s\n", dash(job.Accelerator))
+	if job.GroupID != "" {
+		fmt.Fprintf(&b, "- **Group:** `%s`\n", job.GroupID)
+	}
+	if job.MLFlowRunID != "" {
+		fmt.Fprintf(&b, "- **MLflow run:** `%s`\n", job.MLFlowRunID)
+	}
+	if job.GitCommit != "" {
+		fmt.Fprintf(&b, "- **Git commit:** `%s`\n", job.GitCommit)
+	}
+	if job.Seed != "" {
+		fmt.Fprintf(&b, "- **Seed:** `%s`\n", job.Seed)
+	}
+	if job.StartedAt != nil {
+		fmt.Fprintf(&b, "- **Started:** %s\n", *job.StartedAt)
+	}
+	if job.FinishedAt != nil {
+		fmt.Fprintf(&b, "- **Finished:** %s\n", *job.FinishedAt)
+	}
+	if snap, err := s.store.GetRunSnapshot(ctx, job.ScribblesJobID); err == nil {
+		if snap.Hardware != "" {
+			fmt.Fprintf(&b, "- **Hardware:** %s\n", snap.Hardware)
+		}
+		if snap.DurationSeconds > 0 {
+			fmt.Fprintf(&b, "- **Duration:** %s\n", durationString(snap.DurationSeconds))
+		}
+	}
+	b.WriteString("\n### Findings\n\n_What did this run tell us?_\n\n")
+	if snap, err := s.store.GetRunSnapshot(ctx, job.ScribblesJobID); err == nil && len(snap.Metrics) > 0 {
+		b.WriteString("### Metrics\n\n| metric | value |\n| --- | --- |\n")
+		keys := make([]string, 0, len(snap.Metrics))
+		for k := range snap.Metrics {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			fmt.Fprintf(&b, "| %s | %s |\n", k, strconv.FormatFloat(snap.Metrics[k], 'g', 6, 64))
+		}
+		b.WriteString("\n")
+	}
+	var linkLines []string
+	if links.MLflow != "" {
+		linkLines = append(linkLines, "- [MLflow run]("+links.MLflow+")")
+	}
+	if links.Grafana != "" {
+		linkLines = append(linkLines, "- [Grafana dashboard]("+links.Grafana+")")
+	}
+	if links.Loki != "" {
+		linkLines = append(linkLines, "- [Loki logs]("+links.Loki+")")
+	}
+	if len(linkLines) > 0 {
+		b.WriteString("### Links\n\n" + strings.Join(linkLines, "\n") + "\n")
+	}
+	doc, err := s.store.CreateDoc(ctx, store.DocInput{
+		ProjectID: it.ProjectID,
+		Title:     "Run write-up · #" + strconv.FormatInt(job.ScribblesJobID, 10) + " " + it.Title,
+		Body:      b.String(),
+	})
+	if err != nil {
+		s.errorRedirect(w, r, refererOr(r, "/runs"), err)
+		return
+	}
+	s.refreshTitles(ctx)
+	s.flashRedirect(w, r, "/docs/"+strconv.FormatInt(doc.ID, 10), "Write-up created")
+}
+
+func durationString(secs float64) string {
+	if secs < 60 {
+		return strconv.Itoa(int(secs)) + "s"
+	}
+	if secs < 3600 {
+		return strconv.Itoa(int(secs/60)) + "m"
+	}
+	return strconv.FormatFloat(secs/3600, 'f', 1, 64) + "h"
+}
