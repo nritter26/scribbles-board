@@ -24,6 +24,8 @@
 </div>
 {{end}}
 
+{{template "github_panel" .}}
+
 <div class="board" data-board data-project="{{.Project.Key}}">
   {{range .Columns}}
   <section class="column" data-column>
