@@ -57,6 +57,10 @@ func main() {
 			logger.Printf("scheduler stopped: %v", err)
 		}
 	}()
+	if cfg.TelegramCommands && bot.Enabled() {
+		go bot.RunCommands(ctx, sched, logger)
+		logger.Printf("Telegram commands enabled for chat %s", cfg.TelegramChatID)
+	}
 
 	handler := dashboard.New(dashboard.CollectorSource{Collector: collectors})
 	mux := http.NewServeMux()

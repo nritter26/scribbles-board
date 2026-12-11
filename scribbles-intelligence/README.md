@@ -66,6 +66,7 @@ are stored in SQLite before delivery, so a restart cannot repost a report.
 | `LLM_ENABLED` | `1` | `0` forces deterministic reports |
 | `TELEGRAM_BOT_TOKEN` | empty | Bot token |
 | `TELEGRAM_CHAT_ID` | empty | Reports chat/topic |
+| `TELEGRAM_COMMANDS` | `0` | Enable `/status`, `/session`, `/compare`, `/fleet`, `/daily` |
 | `INTELLIGENCE_DB_PATH` | `/data/intelligence.db` | Dedupe state |
 | `POLL_INTERVAL` | `60s` | Job detection interval |
 | `DAILY_AT` | `08:00` | Local daily report time |
@@ -78,6 +79,20 @@ are stored in SQLite before delivery, so a restart cannot repost a report.
 
 Telegram is optional. Without `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` the
 service still serves the dashboard and logs that delivery is skipped.
+
+With `TELEGRAM_COMMANDS=1` the bot accepts commands only from
+`TELEGRAM_CHAT_ID`:
+
+```
+/status              service, LLM and delivery state
+/session 142         regenerate one run's summary
+/compare 140 142     compare two runs
+/fleet               current fleet summary
+/daily               today's platform report
+```
+
+On-demand command replies are sent to the chat and are not claimed in the
+report dedupe table; scheduled reports still cannot duplicate.
 
 ### Deduplication with the board
 

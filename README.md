@@ -533,6 +533,7 @@ VRAM/RAM, heartbeat), Prometheus cluster CPU/memory/disk and recent jobs.
 | `LLM_MODEL` | `qwen2.5-0.5b` | Model id served by llama-swap |
 | `LLM_ENABLED` | `1` | `0` = deterministic reports only |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | blank | Report delivery |
+| `TELEGRAM_COMMANDS` | `0` | Optional `/status`, `/session`, `/compare`, `/fleet`, `/daily` |
 | `INTELLIGENCE_DB_PATH` | `/data/intelligence.db` | Dedupe state |
 | `POLL_INTERVAL` | `60s` | Job detection |
 | `FLEET_INTERVAL` | `6h` | Fleet cadence |
