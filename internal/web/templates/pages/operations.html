@@ -128,5 +128,75 @@
   <p class="muted">No workers registered. The fleet fills in from worker heartbeats.</p>
   {{end}}
 </section>
+
+<section class="panel" id="api">
+  <div class="panel-head">
+    <h2>API routes</h2>
+    <span class="pill">{{.RouteCount}} routes</span>
+  </div>
+  <p class="muted">
+    Every route from the Scribbles Cloud API is listed here. Fill the path values, edit the JSON body if you
+    need to, and press Send. The request goes to <code>{{.BaseURL}}</code> with the board's service token.
+  </p>
+
+  {{range $group := .Groups}}
+  {{$routes := index $.Data.Routes $group}}
+  {{if $routes}}
+  <details class="op-route-group" {{if eq $group "Kubernetes"}}id="api-k8s"{{end}}>
+    <summary>{{$group}} <span class="pill">{{len $routes}}</span></summary>
+    <div class="op-route-list">
+      {{range $routes}}
+      <form class="op-route" method="post" action="/operations/request" hx-post="/operations/request" hx-target="#api-result" hx-swap="innerHTML">
+        <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+        <input type="hidden" name="method" value="{{.Method}}">
+        <input type="hidden" name="path" value="{{.Path}}">
+        <div class="op-route-head">
+          <span class="op-method {{lower .Method}}">{{.Method}}</span>
+          <code>{{.Path}}</code>
+        </div>
+        <p class="muted small">{{.Summary}}</p>
+        {{if .Params}}
+        <div class="form-row op-params">
+          {{range .Params}}
+          <label>{{.Name}} <input name="p_{{.Name}}" placeholder="{{.Name}}" required autocomplete="off"></label>
+          {{end}}
+        </div>
+        {{end}}
+        {{if .Body}}
+        <details class="op-body-edit"><summary>Request body</summary>
+          <textarea name="body" rows="4" spellcheck="false">{{.Body}}</textarea>
+        </details>
+        {{end}}
+        <div class="op-route-actions">
+          <button class="btn small {{if eq .Method "GET"}}ghost{{else}}primary{{end}}" type="submit">Send</button>
+        </div>
+      </form>
+      {{end}}
+    </div>
+  </details>
+  {{end}}
+  {{end}}
+
+  <details class="op-route-group" id="api-custom">
+    <summary>Custom request</summary>
+    <form class="op-route" method="post" action="/operations/request" hx-post="/operations/request" hx-target="#api-result" hx-swap="innerHTML">
+      <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+      <div class="form-row">
+        <label>Method
+          <select name="method">
+            <option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option>
+          </select>
+        </label>
+        <label class="grow">Path <input name="path" placeholder="/jobs?limit=10" required autocomplete="off" spellcheck="false"></label>
+      </div>
+      <label>Body (JSON, optional)
+        <textarea name="body" rows="4" spellcheck="false" placeholder='{"type":"fake","config":{"steps":10}}'></textarea>
+      </label>
+      <div class="op-route-actions"><button class="btn primary small" type="submit">Send request</button></div>
+    </form>
+  </details>
+
+  <div id="api-result" aria-live="polite"></div>
+</section>
 {{end}}
 {{end}}

@@ -42,6 +42,8 @@ type OperationsView struct {
 	Templates   []store.JobTemplate
 	RouteCount  int
 	K8sRouteCnt int
+	Groups      []string
+	Routes      map[string][]scribbles.Route
 
 	MLflowBase  string
 	LokiBase    string
@@ -127,6 +129,8 @@ func (s *Server) handleOperations(w http.ResponseWriter, r *http.Request) {
 		return view.K8sJobs[i].Job.ScribblesJobID > view.K8sJobs[j].Job.ScribblesJobID
 	})
 	view.Templates, _ = s.store.ListJobTemplates(ctx)
+	view.Groups = scribbles.RouteGroups
+	view.Routes = scribbles.RoutesByGroup(scribbles.Routes())
 
 	s.render(w, r, "operations", "Operations", view)
 }
