@@ -27,13 +27,20 @@ const (
 
 // Repo is the subset of the GitHub repository payload Moscovy uses.
 type Repo struct {
-	ID          int64  `json:"id"`
-	FullName    string `json:"full_name"`
-	HTMLURL     string `json:"html_url"`
-	Description string `json:"description"`
-	Private     bool   `json:"private"`
-	Language    string `json:"language"`
-	PushedAt    string `json:"pushed_at"`
+	ID            int64  `json:"id"`
+	FullName      string `json:"full_name"`
+	HTMLURL       string `json:"html_url"`
+	Description   string `json:"description"`
+	Private       bool   `json:"private"`
+	Language      string `json:"language"`
+	PushedAt      string `json:"pushed_at"`
+	UpdatedAt     string `json:"updated_at"`
+	DefaultBranch string `json:"default_branch"`
+	Stars         int    `json:"stargazers_count"`
+	Forks         int    `json:"forks_count"`
+	OpenIssues    int    `json:"open_issues_count"`
+	Watchers      int    `json:"watchers_count"`
+	Archived      bool   `json:"archived"`
 }
 
 type cachePayload struct {
