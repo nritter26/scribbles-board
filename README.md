@@ -560,9 +560,9 @@ due date, labels, timestamps) followed by the markdown body.
 ### Litestream
 
 The `litestream` container replicates `/data/board.db` to the `board-backups`
-Garage bucket every 10 seconds, with 24 hour snapshots and 7 day retention.
-Garage itself is the durable copy of uploads; replicate Garage separately if
-you want a second location.
+Silo bucket every 10 seconds, with 24 hour snapshots and 7 day retention.
+Silo itself is the durable copy of uploads; replicate the `minio-data` volume
+separately if you want a second storage location.
 
 Restore (stop the writers first):
 
@@ -590,14 +590,15 @@ docker compose start board litestream
 - API auth: static bearer token compared in constant time.
 - Markdown is sanitized; uploads are size/type checked and served with
   `X-Content-Type-Options: nosniff`; SVG/PDF downloads carry a sandbox CSP.
-- Garage credentials and `GITHUB_TOKEN` stay in the backend environment. The
-  compose stack does not publish Garage’s ports.
+- Silo root credentials and `GITHUB_TOKEN` stay in the backend environment.
+  The compose stack does not publish Silo’s ports.
 - Run behind a TLS reverse proxy; do not expose port 8080 directly to the
   internet. In AI mode, keep port 8181 on the LAN and let only the Scribbles API
   host reach it.
 - Webhook bodies are authenticated with an HMAC-SHA256 signature and compared in
   constant time; the secret never reaches the browser.
-- Rotate the sample password, API token and Garage secrets before production.
+- Rotate the sample password, API token and Silo root credentials before
+  production.
 
 ---
 
