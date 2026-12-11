@@ -36,15 +36,3 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=5 \
     CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1
 
 ENTRYPOINT ["board"]
-
-# --- one-shot Garage bootstrap -------------------------------------------
-# The official Garage image is distroless; this target adds a shell and the
-# init script while copying the exact same Garage CLI binary.
-FROM dxflrs/garage:v2.6.0 AS garage-bin
-
-FROM alpine:3.22 AS garage-init
-RUN apk add --no-cache ca-certificates && mkdir -p /var/lib/garage/meta
-COPY --from=garage-bin /garage /usr/local/bin/garage
-COPY docker/garage-init.sh /usr/local/bin/garage-init.sh
-RUN chmod 0755 /usr/local/bin/garage /usr/local/bin/garage-init.sh
-ENTRYPOINT ["/bin/sh", "/usr/local/bin/garage-init.sh"]
