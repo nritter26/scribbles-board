@@ -62,6 +62,21 @@
     <label>Config (JSON)
       <textarea name="config" rows="5" spellcheck="false" placeholder='{"epochs": 5, "seed": 42}'></textarea>
     </label>
+    <div class="form-row">
+      <label>Platforms <input name="platforms" placeholder="linux, darwin" autocomplete="off"></label>
+      <label>Architectures <input name="architectures" placeholder="x86_64, arm64" autocomplete="off"></label>
+      <label>Accelerator
+        <select name="accelerator">
+          <option value="">Any</option>
+          <option value="cpu">cpu</option>
+          <option value="cuda">cuda</option>
+        </select>
+      </label>
+    </div>
+    <div class="form-row">
+      <label>Min memory (MB) <input name="min_memory_mb" type="number" min="0" placeholder="0"></label>
+      <label>Min VRAM (MB) <input name="min_vram_mb" type="number" min="0" placeholder="0"></label>
+    </div>
     <label>Tags <input name="tags" placeholder="nightly, cuda" autocomplete="off"></label>
     <label class="check"><input type="checkbox" name="save_template" value="1"> Save this config as a template</label>
     <div class="dialog-actions"><button class="btn primary small" type="submit">Submit job</button></div>
@@ -86,6 +101,21 @@
     <label>Base config (JSON)
       <textarea name="config" rows="4" spellcheck="false" placeholder='{"epochs": 5}'></textarea>
     </label>
+    <div class="form-row">
+      <label>Platforms <input name="platforms" placeholder="linux, darwin" autocomplete="off"></label>
+      <label>Architectures <input name="architectures" placeholder="x86_64, arm64" autocomplete="off"></label>
+      <label>Accelerator
+        <select name="accelerator">
+          <option value="">Any</option>
+          <option value="cpu">cpu</option>
+          <option value="cuda">cuda</option>
+        </select>
+      </label>
+    </div>
+    <div class="form-row">
+      <label>Min memory (MB) <input name="min_memory_mb" type="number" min="0" placeholder="0"></label>
+      <label>Min VRAM (MB) <input name="min_vram_mb" type="number" min="0" placeholder="0"></label>
+    </div>
     <label>Parameter grid (JSON; values are arrays)
       <textarea name="grid" rows="4" spellcheck="false" placeholder='{"seed": [1, 2, 3], "lr": [0.1, 0.01]}'></textarea>
     </label>

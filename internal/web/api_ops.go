@@ -21,6 +21,9 @@ func (s *Server) apiLabels(w http.ResponseWriter, r *http.Request) {
 			apiError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		if labels == nil {
+			labels = []store.Label{}
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"labels": labels})
 	case http.MethodPost:
 		var req struct {
