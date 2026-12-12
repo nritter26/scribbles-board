@@ -93,3 +93,63 @@ func TestUnconfiguredAndError(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+//
+func TestSearchExperiments(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(
+		w http.ResponseWriter,
+		r *http.Request,
+	) {
+		if r.URL.Path != "/api/2.0/mlflow/experiments/search" {
+			t.Fatalf("path = %s", r.URL.Path)
+		}
+
+		if r.Method != http.MethodPost {
+			t.Fatalf("method = %s", r.Method)
+		}
+
+		var req map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatal(err)
+		}
+
+		if req["max_results"] != float64(100) {
+			t.Fatalf("max_results = %v", req["max_results"])
+		}
+
+		_, _ = w.Write([]byte(`{
+		"experiments": [
+		{
+		"experiment_id": "1",
+		"name": "Scribbles",
+		"artifact_location": "mlflow-artifacts:/1",
+		"lifecycle_stage": "active"
+	},
+	{
+	"experiment_id": "0",
+	"name": "Default",
+	"artifact_location": "mlflow-artifacts:/0",
+	"lifecycle_stage": "active"
+	}
+	]
+	}`))
+	}))
+	defer srv.Close()
+
+	experiments, err := New(srv.URL).SearchExperiments(t.Context(), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(experiments) != 2 {
+		t.Fatalf("experiments = %+v", experiments)
+	}
+
+	if experiments[0].ID != "1" || experiments[0].Name != "Scribbles" {
+		t.Fatalf("first experiment = %+v", experiments[0])
+	}
+
+	if experiments[1].ID != "0" || experiments[1].Name != "Default" {
+		t.Fatalf("second experiment = %+v", experiments[1])
+	}
+}

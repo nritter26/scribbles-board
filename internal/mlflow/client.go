@@ -21,7 +21,15 @@ type Client struct {
 	HTTP    *http.Client
 }
 
-// New builds a client with a short timeout.
+// Experiment is an MLflow experiment
+type Experiment struct {
+	ID              string `json:"experiment_id"`
+	Name            string `json:"name"`
+	ArtifactLocation string `json:"artifact_location"`
+	LifecycleStage  string `json:"lifecycle_stage"`
+}
+
+// New builds a client with a short timeout
 func New(baseURL string) *Client {
 	return &Client{
 		BaseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
@@ -165,6 +173,39 @@ func (c *Client) decode(ctx context.Context, method, path string, body []byte, o
 		}
 	}
 	return nil
+}
+
+// SearchExperiments returns experiments from the tracking server
+func (c *Client) SearchExperiments(
+	ctx context.Context,
+	max int,
+) ([]Experiment, error) {
+	if max <= 0 || max > 1000 {
+		max = 100
+	}
+
+	body, err := json.Marshal(map[string]any{
+		"max_results": max,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	var out struct {
+		Experiments []Experiment `json:"experiments"`
+	}
+
+	if err := c.decode(
+		ctx,
+		http.MethodPost,
+		"/api/2.0/mlflow/experiments/search",
+		body,
+		&out,
+	); err != nil {
+		return nil, err
+	}
+
+	return out.Experiments, nil
 }
 
 // SearchRuns returns the most recent runs, optionally filtered by experiment.
