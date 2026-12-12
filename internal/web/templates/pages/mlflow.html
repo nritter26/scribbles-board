@@ -81,7 +81,7 @@
   {{if .Runs}}
   <div class="table-wrap">
   <table class="data-table">
-    <thead><tr><th>Run</th><th>Status</th><th>Epochs</th><th>LR</th><th>Train loss</th><th>Val / test acc</th><th>Started</th></tr></thead>
+    <thead><tr><th>Run</th><th>Status</th><th>Epochs</th><th>LR</th><th>Train loss</th><th>Test accuracy</th><th>Started</th></tr></thead>
     <tbody>
     {{range .Runs}}
     <tr>
@@ -89,8 +89,8 @@
       <td><span class="job-status {{lower .Status}}">{{.Status}}</span></td>
       <td>{{mlflowParam . "epochs"}}</td>
       <td>{{mlflowParam . "learning_rate"}}</td>
-      <td>{{mlflowMetric . "train_loss"}}</td>
-      <td>{{mlflowMetric . "val_acc"}}</td>
+      <td>{{mlflowMetric . "loss"}}</td>
+      <td>{{mlflowMetric . "accuracy_test"}}</td>
       <td>{{if .StartTime}}{{relTime .StartTime}}{{else}}—{{end}}</td>
     </tr>
     {{end}}
