@@ -35,7 +35,7 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	view := LogsView{
-		BaseURL: s.cfg.LokiBase(),
+		BaseURL: s.cfg.LinkLoki,
 		Query:   strings.TrimSpace(q.Get("q")),
 		Range:   strings.TrimSpace(q.Get("range")),
 		JobID:   strings.TrimSpace(q.Get("job")),
