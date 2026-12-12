@@ -115,7 +115,7 @@
         {{range .Metrics}}
         <tr>
           <td><code>{{.Key}}</code></td>
-          <td>{{$run.MetricValue .Key}}</td>
+          <td>{{mlflowMetric $run .Key}}</td>
           <td>{{.Step}}</td>
         </tr>
         {{end}}
