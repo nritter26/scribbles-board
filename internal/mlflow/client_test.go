@@ -153,3 +153,47 @@ func TestSearchExperiments(t *testing.T) {
 		t.Fatalf("second experiment = %+v", experiments[1])
 	}
 }
+
+func TestGetMetricHistory(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(
+		w http.ResponseWriter,
+		r *http.Request,
+	) {
+		if r.URL.Path != "/api/2.0/mlflow/metrics/get-history" {
+			t.Fatalf("path = %s", r.URL.Path)
+		}
+
+		if r.URL.Query().Get("run_id") != "run-1" {
+			t.Fatalf("run_id = %s", r.URL.Query().Get("run_id"))
+		}
+
+		if r.URL.Query().Get("metric_key") != "loss" {
+			t.Fatalf("metric_key = %s", r.URL.Query().Get("metric_key"))
+		}
+
+		_, _ = w.Write([]byte(`{
+		"metrics": [
+		{"key":"loss","value":0.5,"step":2,"timestamp":2000},
+		{"key":"loss","value":1.1,"step":1,"timestamp":1000}
+		]
+	}`))
+	}))
+	defer srv.Close()
+
+	metrics, err := New(srv.URL).GetMetricHistory(
+		t.Context(),
+						      "run-1",
+					       "loss",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(metrics) != 2 {
+		t.Fatalf("metrics = %+v", metrics)
+	}
+
+	if metrics[0].Step != 1 || metrics[1].Step != 2 {
+		t.Fatalf("metrics not sorted: %+v", metrics)
+	}
+}

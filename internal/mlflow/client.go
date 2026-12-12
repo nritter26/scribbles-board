@@ -245,6 +245,37 @@ func (c *Client) GetRun(ctx context.Context, runID string) (Run, error) {
 	return toRun(out.Run), nil
 }
 
+// GetMetricHistory returns every recorded value for a metric in a run.
+func (c *Client) GetMetricHistory(
+	ctx context.Context,
+	runID string,
+	metricKey string,
+) ([]Metric, error) {
+	path := "/api/2.0/mlflow/metrics/get-history?run_id=" +
+	url.QueryEscape(runID) +
+	"&metric_key=" + url.QueryEscape(metricKey)
+
+	var out struct {
+		Metrics []Metric `json:"metrics"`
+	}
+
+	if err := c.decode(
+		ctx,
+		http.MethodGet,
+		path,
+		nil,
+		&out,
+	); err != nil {
+		return nil, err
+	}
+
+	sort.SliceStable(out.Metrics, func(i, j int) bool {
+		return out.Metrics[i].Step < out.Metrics[j].Step
+	})
+
+	return out.Metrics, nil
+}
+
 // ListArtifacts lists a run's artifact directory. An empty path lists the root.
 func (c *Client) ListArtifacts(ctx context.Context, runID, path string) ([]Artifact, error) {
 	q := "/api/2.0/mlflow/artifacts/list?run_id=" + url.QueryEscape(runID)

@@ -845,3 +845,90 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(3px); 
 .log-labels { opacity: 0.55; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .log-text { margin: 0; white-space: pre-wrap; word-break: break-word; }
 @media (max-width: 760px) { .log-line { grid-template-columns: 1fr; } .log-labels { display: none; } }
+
+
+/* ---------- MLflow training charts ---------- */
+
+.mlflow-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.mlflow-chart {
+  min-width: 0;
+  padding: 0.9rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.mlflow-chart h3 {
+  margin-bottom: 0.7rem;
+}
+
+.mlflow-chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.mlflow-chart-axis {
+  stroke: var(--border);
+  stroke-width: 1.5;
+}
+
+.mlflow-chart-label {
+  fill: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.mlflow-chart-line {
+  vector-effect: non-scaling-stroke;
+}
+
+.mlflow-series-0 {
+  stroke: var(--accent);
+}
+
+.mlflow-series-1 {
+  stroke: #60a5fa;
+}
+
+.mlflow-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  margin-top: 0.6rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.mlflow-chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.mlflow-legend-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.mlflow-legend-dot.mlflow-series-0 {
+  background: var(--accent);
+}
+
+.mlflow-legend-dot.mlflow-series-1 {
+  background: #60a5fa;
+}
+
+@media (max-width: 900px) {
+  .mlflow-charts {
+    grid-template-columns: 1fr;
+  }
+}

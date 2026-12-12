@@ -8,99 +8,272 @@
   </div>
   <div class="head-actions">
     <a class="btn ghost" href="/operations#training">Training metrics</a>
-    {{if .BaseURL}}<a class="btn ghost" href="{{.BaseURL}}" target="_blank" rel="noopener noreferrer">Open MLflow ↗</a>{{end}}
+    {{if .BaseURL}}
+    <a class="btn ghost" href="{{.BaseURL}}" target="_blank" rel="noopener noreferrer">Open MLflow ↗</a>
+    {{end}}
   </div>
 </div>
 
-{{if .Error}}<div class="flash error">{{.Error}}</div>{{end}}
+{{if .Error}}
+<div class="flash error">{{.Error}}</div>
+{{end}}
 
 {{if .Run}}
 {{with .Run}}
+
 <section class="panel">
   <div class="panel-head">
     <h2>{{if .Name}}{{.Name}}{{else}}{{.ID}}{{end}}</h2>
     <span class="pill">{{.Status}}</span>
   </div>
+
   <div class="op-status-grid">
-    <div class="op-stat"><span class="op-stat-label">Run id</span><code>{{.ID}}</code></div>
-    <div class="op-stat"><span class="op-stat-label">Experiment</span><span>{{if .ExperimentID}}{{.ExperimentID}}{{else}}—{{end}}</span></div>
-    <div class="op-stat"><span class="op-stat-label">Started</span><span>{{if .StartTime}}{{relTime .StartTime}}{{else}}—{{end}}</span></div>
-    <div class="op-stat"><span class="op-stat-label">Finished</span><span>{{if .EndTime}}{{relTime .EndTime}}{{else}}running{{end}}</span></div>
-    <div class="op-stat"><span class="op-stat-label">Artifacts</span><code>{{.ArtifactURI}}</code></div>
-    <div class="op-stat"><span class="op-stat-label">MLflow</span><a href="{{$.Data.RunURL}}" target="_blank" rel="noopener noreferrer">open run ↗</a></div>
+    <div class="op-stat">
+      <span class="op-stat-label">Run id</span>
+      <code>{{.ID}}</code>
+    </div>
+    <div class="op-stat">
+      <span class="op-stat-label">Experiment</span>
+      <span>{{if .ExperimentID}}{{.ExperimentID}}{{else}}—{{end}}</span>
+    </div>
+    <div class="op-stat">
+      <span class="op-stat-label">Started</span>
+      <span>{{if .StartTime}}{{relTime .StartTime}}{{else}}—{{end}}</span>
+    </div>
+    <div class="op-stat">
+      <span class="op-stat-label">Finished</span>
+      <span>{{if .EndTime}}{{relTime .EndTime}}{{else}}running{{end}}</span>
+    </div>
+    <div class="op-stat">
+      <span class="op-stat-label">Artifacts</span>
+      <code>{{.ArtifactURI}}</code>
+    </div>
+    <div class="op-stat">
+      <span class="op-stat-label">MLflow</span>
+      <a href="{{$.Data.RunURL}}" target="_blank" rel="noopener noreferrer">open run ↗</a>
+    </div>
   </div>
 </section>
 
 <section class="panel">
-  <div class="panel-head"><h2>Hyperparameters</h2><span class="pill">{{len .Params}}</span></div>
+  <div class="panel-head">
+    <h2>Hyperparameters</h2>
+    <span class="pill">{{len .Params}}</span>
+  </div>
+
   {{if .Params}}
   <div class="table-wrap">
-  <table class="data-table"><thead><tr><th>Parameter</th><th>Value</th></tr></thead>
-    <tbody>{{range .Params}}<tr><td><code>{{.Key}}</code></td><td>{{.Value}}</td></tr>{{end}}</tbody>
-  </table>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Parameter</th>
+          <th>Value</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Params}}
+        <tr>
+          <td><code>{{.Key}}</code></td>
+          <td>{{.Value}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
   </div>
-  {{else}}<p class="muted">No parameters logged.</p>{{end}}
+  {{else}}
+  <p class="muted">No parameters logged.</p>
+  {{end}}
+
   {{if .Tags}}
-  <p class="muted small">Tags: {{range .Tags}}<span class="badge">{{.Key}}={{.Value}}</span> {{end}}</p>
+  <p class="muted small">
+    Tags:
+    {{range .Tags}}
+    <span class="badge">{{.Key}}={{.Value}}</span>
+    {{end}}
+  </p>
   {{end}}
 </section>
 
 <section class="panel">
-  <div class="panel-head"><h2>Metrics</h2><span class="pill">{{len .Metrics}}</span></div>
+  <div class="panel-head">
+    <h2>Metrics</h2>
+    <span class="pill">{{len .Metrics}}</span>
+  </div>
+
   {{if .Metrics}}
   <div class="table-wrap">
-  <table class="data-table"><thead><tr><th>Metric</th><th>Latest</th><th>Steps</th></tr></thead>
-    <tbody>
-    {{$run := .}}
-    {{range .Metrics}}
-    <tr><td><code>{{.Key}}</code></td><td>{{$run.MetricValue .Key}}</td><td>{{.Step}}</td></tr>
-    {{end}}
-    </tbody>
-  </table>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Metric</th>
+          <th>Latest</th>
+          <th>Steps</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{$run := .}}
+        {{range .Metrics}}
+        <tr>
+          <td><code>{{.Key}}</code></td>
+          <td>{{$run.MetricValue .Key}}</td>
+          <td>{{.Step}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
   </div>
-  {{else}}<p class="muted">No metrics logged yet.</p>{{end}}
+  {{else}}
+  <p class="muted">No metrics logged yet.</p>
+  {{end}}
 </section>
 
 <section class="panel">
-  <div class="panel-head"><h2>Model artifacts</h2><span class="pill">{{len $.Data.Artifacts}}</span></div>
+  <div class="panel-head">
+    <h2>Training history</h2>
+    <span class="pill">Per epoch</span>
+  </div>
+
+  <div class="mlflow-charts">
+    {{range $.Data.Charts}}
+    {{if .Series}}
+    <div class="mlflow-chart">
+      <h3>{{.Title}}</h3>
+
+      <svg
+        viewBox="0 0 640 220"
+        role="img"
+        aria-label="{{.Title}} history"
+        class="mlflow-chart-svg">
+
+        <line
+          x1="40" y1="30"
+          x2="40" y2="180"
+          class="mlflow-chart-axis"/>
+
+        <line
+          x1="40" y1="180"
+          x2="600" y2="180"
+          class="mlflow-chart-axis"/>
+
+        <text
+          x="40" y="205"
+          class="mlflow-chart-label">
+          Step {{.MinStep}}
+        </text>
+
+        <text
+          x="600" y="205"
+          text-anchor="end"
+          class="mlflow-chart-label">
+          Step {{.MaxStep}}
+        </text>
+
+        {{range .Series}}
+        <polyline
+          points="{{.Points}}"
+          class="mlflow-chart-line mlflow-series-{{.Index}}"
+          fill="none"
+          stroke-width="3"
+          stroke-linecap="round"
+          stroke-linejoin="round"/>
+        {{end}}
+      </svg>
+
+      <div class="mlflow-chart-legend">
+        {{range .Series}}
+        <span>
+          <i class="mlflow-legend-dot mlflow-series-{{.Index}}"></i>
+          {{.Name}}
+        </span>
+        {{end}}
+      </div>
+    </div>
+    {{end}}
+    {{end}}
+  </div>
+
+  {{if not (or (index $.Data.Charts 0).Series (index $.Data.Charts 1).Series)}}
+  <p class="muted">No metric history available for this run.</p>
+  {{end}}
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Model artifacts</h2>
+    <span class="pill">{{len $.Data.Artifacts}}</span>
+  </div>
+
   {{if $.Data.Artifacts}}
   <ul class="artifact-list">
     {{range $.Data.Artifacts}}
     <li>
-      {{if .IsDir}}<span class="badge">dir</span> <code>{{.Path}}</code>
-      {{else}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">⤓ {{.Path}}</a> <span class="muted small">{{.FileSize}} B</span>{{end}}
+      {{if .IsDir}}
+      <span class="badge">dir</span>
+      <code>{{.Path}}</code>
+      {{else}}
+      <a href="{{.URL}}" target="_blank" rel="noopener noreferrer">⤓ {{.Path}}</a>
+      <span class="muted small">{{.FileSize}} B</span>
+      {{end}}
     </li>
     {{end}}
   </ul>
-  {{else}}<p class="muted">No artifacts at the run root.</p>{{end}}
-</section>
-{{end}}
-{{else}}
-<section class="panel">
-  <div class="panel-head"><h2>Recent runs</h2><span class="pill">{{len .Runs}}</span></div>
-  {{if .Runs}}
-  <div class="table-wrap">
-  <table class="data-table">
-    <thead><tr><th>Run</th><th>Status</th><th>Epochs</th><th>LR</th><th>Train loss</th><th>Test accuracy</th><th>Started</th></tr></thead>
-    <tbody>
-    {{range .Runs}}
-    <tr>
-      <td><a href="/mlflow?run={{.ID}}">{{if .Name}}{{.Name}}{{else}}{{.ID}}{{end}}</a></td>
-      <td><span class="job-status {{lower .Status}}">{{.Status}}</span></td>
-      <td>{{mlflowParam . "epochs"}}</td>
-      <td>{{mlflowParam . "learning_rate"}}</td>
-      <td>{{mlflowMetric . "loss"}}</td>
-      <td>{{mlflowMetric . "accuracy_test"}}</td>
-      <td>{{if .StartTime}}{{relTime .StartTime}}{{else}}—{{end}}</td>
-    </tr>
-    {{end}}
-    </tbody>
-  </table>
-  </div>
   {{else}}
-  <p class="muted">No runs found. Train a job with MLflow tracking enabled, or check <code>BOARD_LINK_MLFLOW</code>.</p>
+  <p class="muted">No artifacts at the run root.</p>
   {{end}}
 </section>
+
+{{end}}
+{{else}}
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Recent runs</h2>
+    <span class="pill">{{len .Runs}}</span>
+  </div>
+
+  {{if .Runs}}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Run</th>
+          <th>Status</th>
+          <th>Epochs</th>
+          <th>LR</th>
+          <th>Train loss</th>
+          <th>Test accuracy</th>
+          <th>Started</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Runs}}
+        <tr>
+          <td>
+            <a href="/mlflow?run={{.ID}}">
+              {{if .Name}}{{.Name}}{{else}}{{.ID}}{{end}}
+            </a>
+          </td>
+          <td>
+            <span class="job-status {{lower .Status}}">{{.Status}}</span>
+          </td>
+          <td>{{mlflowParam . "epochs"}}</td>
+          <td>{{mlflowParam . "learning_rate"}}</td>
+          <td>{{mlflowMetric . "loss"}}</td>
+          <td>{{mlflowMetric . "accuracy_test"}}</td>
+          <td>{{if .StartTime}}{{relTime .StartTime}}{{else}}—{{end}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <p class="muted">
+    No runs found. Train a job with MLflow tracking enabled,
+    or check <code>BOARD_LINK_MLFLOW</code>.
+  </p>
+  {{end}}
+</section>
+
 {{end}}
 {{end}}
 {{end}}
