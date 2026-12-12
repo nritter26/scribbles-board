@@ -65,6 +65,9 @@ type Config struct {
 	LinkLoki    string
 	LinkWorkers string
 
+	// Internal Loki HTTP API endpoint, reachable from the Board container.
+	LokiURL string
+
 	// Alert thresholds in minutes. A worker is reported offline only after
 	// this long without a heartbeat, and a queued job only after it has been
 	// waiting this long with no compatible worker.
@@ -117,6 +120,7 @@ func Load() Config {
 		AlertWorkerOfflineMin: envInt("ALERT_WORKER_OFFLINE_MINUTES", 10),
 		AlertQueuedMin:        envInt("ALERT_QUEUED_MINUTES", 15),
 		PrometheusURL:         externalURL("BOARD_PROMETHEUS_URL", "http://192.168.1.121:9090"),
+		LokiURL: 	       strings.TrimRight(strings.TrimSpace(os.Getenv("LOKI_URL")), "/"),
 	}
 	mb, err := strconv.ParseInt(env("MAX_UPLOAD_MB", "20"), 10, 64)
 	if err != nil || mb <= 0 {
@@ -148,9 +152,8 @@ func (c Config) HooksEnabled() bool { return c.AI() && c.HookListen != "" }
 // ("http://host:5000") work.
 func (c Config) MLflowBase() string { return linkBase(c.LinkMLflow) }
 
-// LokiBase is the Loki API root derived from BOARD_LINK_LOKI. A bare base URL
-// ("http://host:3100") is what the logs page expects.
-func (c Config) LokiBase() string { return linkBase(c.LinkLoki) }
+// LokiBase returns the internal Loki API root used by the logs integration.
+func (c Config) LokiBase() string { return linkBase(c.LokiURL) }
 
 // LinkBase strips placeholders and UI suffixes from a link template, returning
 // the service root. It is exported through Config so the integrations and the

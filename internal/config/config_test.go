@@ -52,14 +52,20 @@ func TestLoadExternalURLs(t *testing.T) {
 
 func TestLoadIntegrationLinksAndPrometheus(t *testing.T) {
 	t.Setenv("BOARD_LINK_MLFLOW", "http://192.168.1.121:5000")
-	t.Setenv("BOARD_LINK_LOKI", "http://192.168.1.121:3100")
+	t.Setenv("BOARD_LINK_LOKI", "http://192.168.1.121:3000/explore")
+	t.Setenv("LOKI_URL", "http://loki:3100")
 	t.Setenv("BOARD_PROMETHEUS_URL", "http://prom.test:9090")
+
 	c := Load()
+
 	if c.MLflowBase() != "http://192.168.1.121:5000" {
 		t.Fatalf("MLflowBase = %q", c.MLflowBase())
 	}
-	if c.LokiBase() != "http://192.168.1.121:3100" {
-		t.Fatalf("LokiBase = %q", c.LokiBase())
+	if c.LokiBase() != "http://loki:3100" {
+		t.Fatalf("LokiBase = %q, want http://loki:3100", c.LokiBase())
+	}
+	if c.LinkLoki != "http://192.168.1.121:3000/explore" {
+		t.Fatalf("LinkLoki = %q", c.LinkLoki)
 	}
 	if c.PrometheusURL != "http://prom.test:9090" {
 		t.Fatalf("PrometheusURL = %q", c.PrometheusURL)
@@ -125,8 +131,11 @@ func TestNtfyHostedDefault(t *testing.T) {
 	t.Setenv("NTFY_URL", "")
 	t.Setenv("NTFY_TOPIC", "")
 	t.Setenv("BOARD_LINK_MLFLOW", "http://192.168.1.121:5000")
-	t.Setenv("BOARD_LINK_LOKI", "http://192.168.1.121:3100")
+	t.Setenv("BOARD_LINK_LOKI", "http://192.168.1.121:3000/explore")
+	t.Setenv("LOKI_URL", "http://loki:3100")
+
 	c := Load()
+
 	if c.NtfyURL != "http://192.168.1.121:8091" {
 		t.Fatalf("NtfyURL = %q", c.NtfyURL)
 	}
