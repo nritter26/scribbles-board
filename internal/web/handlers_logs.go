@@ -50,7 +50,12 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	if n, err := strconv.Atoi(q.Get("limit")); err == nil && n > 0 && n <= 1000 {
 		limit = n
 	}
-	entries, err := loki.New(view.BaseURL).Query(r.Context(), view.Query, limit, logRanges[view.Range])
+	entries, err := loki.New(s.cfg.LokiBase()).Query(
+		r.Context(),
+							 view.Query,
+						  limit,
+						  logRanges[view.Range],
+	)
 	if err != nil {
 		view.Error = err.Error()
 	} else {
