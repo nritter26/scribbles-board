@@ -1,120 +1,142 @@
 # Scribbles Board
 
-Experiment and job board for the Scribbles Cloud AI stack. It is the same Go +
-HTMX board as [Moscovy](../muscovy), run with `BOARD_MODE=ai` so the scheduler's
-jobs, runs, workers and models become cards, columns and linked notes.
+The operational interface for the Scribbles Cloud AI stack. Built on the same Go + HTMX codebase as [Moscovy](../muscovy), Scribbles Board runs with `BOARD_MODE=ai`, extending the personal project board into an experiment management and AI infrastructure operations platform.
+
+It brings scheduler jobs, training runs, workers, models, cluster metrics, logs and experiment analysis into one interface.
 
 Two modes share one codebase:
 
-- **`BOARD_MODE=pm`** — the personal project board: hand-made cards, docs,
-  GitHub repo activity.
-- **`BOARD_MODE=ai`** — everything in `pm` plus automatic job cards from
-  Scribbles events, a Runs table, a Compare view, the worker Fleet, Models and
-  per-job links out to MLflow, Grafana and Loki.
+- **`BOARD_MODE=pm`** — personal project management: manually managed cards, documentation and GitHub repository activity.
+- **`BOARD_MODE=ai`** — everything in `pm`, plus automatic job synchronization, Runs, Compare, Fleet, Models, Cluster, Operations, MLflow, Loki and training notifications.
 
-This deployment uses `BOARD_MODE=ai`. The design follows
-`Scribbles Board spec for the AI platform version(1).md` in the parent folder.
+This deployment uses `BOARD_MODE=ai`. The design follows `Scribbles Board spec for the AI platform version(1).md` in the parent folder.
 
-Ships dark-first with the **Midnight** palette (`#0D0B1A`) and seven curated
-white / black / red themes plus a fully editable custom theme. The whole UI is
-set in **JetBrains Mono Nerd Font** (bundled, no external font CDN) and uses the
-Muscovy mark from `muscovy.png` in the sidebar, login card, favicon and PWA
-manifest.
+Ships dark-first with the **Midnight** palette (`#0D0B1A`), seven curated white / black / red themes and a fully editable custom theme.
 
+The entire UI uses **JetBrains Mono Nerd Font**, bundled locally without an external font CDN. The Muscovy mark is used in the sidebar, login card, favicon and PWA manifest.
+
+## Architecture
+
+```text
+Browser
+  HTMX + Sortable + vanilla JavaScript
+       |
+       v
+Go Board
+  |
+  +── SQLite (WAL)
+  |      |
+  |      +── Litestream ── Silo bucket: board-backups
+  |
+  +── Silo S3 bucket: board-uploads
+  |      Images, PDFs and attachments
+  |
+  +── GitHub REST API
+  |      Read-only repository metadata
+  |
+  +── Scribbles API
+  |      Jobs, workers, submissions, cancellation and metrics
+  |
+  +── Webhook listener (:8181)
+  |      Optional external signed POST
+  |
+  +── MLflow
+  |      Experiments, metrics, parameters and artifacts
+  |
+  +── Loki
+  |      Training and infrastructure logs
+  |
+  +── Prometheus
+  |      Cluster and service monitoring
+  |
+  +── ntfy / Telegram
+  |      Operational notifications and training reports
+  |
+  +── Embedded templates and static assets
+
+
+Optional Training Intelligence
+  |
+  +── Scribbles API
+  +── MLflow
+  +── Prometheus
+  +── Loki
+  +── llama-swap
+  |
+  +── Go statistics and analysis
+  +── Structured reports
+  +── Telegram delivery
+  +── Read-only dashboard (:8090)
 ```
-Browser (HTMX + Sortable + a little vanilla JS)
-   |
-   v
-Go binary ── SQLite (WAL) ── Litestream ── Silo bucket `board-backups`
-   |
-   ├── Silo S3 bucket `board-uploads` (images, pdf)
-   ├── GitHub REST API (read-only, 10 min cache)
-   ├── Scribbles API  ── GET /jobs + /workers, POST /jobs, cancel, metrics
-   ├── :8181 webhook listener  ◀── optional external signed POST
-   ├── MLflow, Loki, Prometheus and ntfy/Telegram integrations
-   └── embedded templates + static assets
-```
-
----
 
 ## Features
 
-- **Projects** with keys (`BOARD-42`), default Backlog / Todo / In Progress /
-  Done states, descriptions, archive, archive restore.
-- **Kanban board** per project, drag and drop within and across columns; float
-  positions with automatic renumbering when gaps get small.
+### Project management
+
+- **Projects** with keys (`BOARD-42`), default Backlog / Todo / In Progress / Done states, descriptions, archive and restore.
+- **Kanban board** per project with drag-and-drop ordering within and across columns.
 - **List view** with state, label, priority and due-date filters.
-- **Tasks** with markdown bodies, priority, due date, labels, parent/child
-  tasks, comments, soft delete and restore.
-- **Markdown checklists** (`- [ ]`) show progress on cards and on the item page.
-- **Docs** with nesting, project or global scope, pinning, revision history
-  (throttled to one revision per minute), wiki links and backlinks.
-- **`[[Doc title]]` wiki links** and **`BOARD-42` item autolinks**, with a
-  rebuilt `links` table and a “Linked from” panel everywhere.
-- **Images**: paste or drop into any editor; uploads go to Silo MinIO (or
-  local disk when S3 is not configured), are content-addressed by SHA-256, and are
-  served through `GET /files/{id}` so the bucket stays private.
-- **Ctrl+K command palette** over in-memory titles (projects, tasks, docs) plus
-  actions, with a subsequence fuzzy matcher.
-- **FTS5 trigram full-text search** across titles and bodies with snippets and
-  `<mark>` highlighting.
-- **GitHub repo linking** from a dropdown backed by `GET /user/repos`
-  (paginated, `per_page=100&sort=pushed`, cached in memory + SQLite for 10 min,
-  manual refresh).
-- **GitHub activity panel** on the board and project settings: repository
-  description, stars, forks, open-issue count, language, default branch and
-  last-push time, the 10 most recent commits, and open issues and pull requests
-  split apart, each linking back to GitHub. Quick links to Code, Issues, Pull
-  requests, Actions and Releases are included. The snapshot is cached for 10
-  minutes and can be refreshed from the panel or with `?refresh=1` on the API.
-  Everything is read-only and a failure on one section (for example commits)
-  still shows the rest.
-- **External sidebar shortcuts** configured with `BOARD_HUB_URL` and
-  `BOARD_SCRIBBLES_URL` (Mallard's Hub and Scribbles by default), so moving a
-  companion service to a new host or port only needs an env change.
-- **Inbox / quick capture**, including `POST /api/v1/capture` and a CLI.
-- **Theme system**: Midnight, Crimson, Obsidian, Ember, Ash, Paper, Noir, plus
-  a custom palette editor saved in SQLite.
-- **Keyboard-first**: `Ctrl+K`, `j`/`k`, `Enter`, `e`, `x`, `g p`, `g d`, `g i`,
-  `/`, `?`.
-- **Export** to a zip of markdown files with YAML front matter + attachments.
-- **Litestream** continuous backup to a second Silo bucket.
-- **Health** (`GET /healthz`), **Prometheus metrics** (`GET /metrics`), PWA
-  manifest, responsive layout.
-- **Single-user auth**: bcrypt password from env, signed `HttpOnly` session
-  cookie, CSRF tokens, constant-time bearer token for the JSON API.
-- Optional **ntfy** due-date reminders.
-- **AI mode (this deployment)**: the full Scribbles operations surface — job
-  cards created by polling the real API, status-to-column mapping, a **Needs
-  attention** column, job badges (type, accelerator, worker, attempt), Runs and
-  Compare views, Fleet, Models, a **Cluster** dashboard, an **Operations**
-  console that can fire every Scribbles API route, MLflow experiments with
-  metrics/parameters/artifacts, a Loki log viewer, and cancel/retry/submit
-  actions. Notifications are configured in-app: ntfy publish and subscribe plus
-  an optional Telegram bot.
-- **Customizable projects**: icon (emoji), accent color, banner image, links,
-  rename/description, and drag-and-drop ordering on the dashboard.
-- **Label editor**: rename, recolor and delete labels from settings.
-- **Nightly-clean audit trail**: job cards are derived from the scheduler and
-  never drift; manual cards stay editable.
+- **Tasks** with Markdown bodies, priority, due dates, labels, parent/child tasks, comments, soft delete and restore.
+- **Markdown checklists** (`- [ ]`) with progress indicators.
+- **Docs** with nesting, project or global scope, pinning, revision history, wiki links and backlinks.
+- **Wiki links** using `[[Doc title]]` and automatic item links using `BOARD-42`.
+- **Image uploads** through Silo MinIO or local storage, content-addressed using SHA-256.
+- **Ctrl+K command palette** with fuzzy search across projects, tasks and docs.
+- **FTS5 trigram full-text search** with snippets and highlighting.
+- **GitHub repository linking** with cached repository metadata and activity.
+- **Inbox / quick capture** through the UI, JSON API and CLI.
+- **Export** to Markdown archives with YAML front matter and attachments.
 
-### Keyboard shortcuts
+### GitHub integration
 
-| Keys | Action |
-|---|---|
-| `Ctrl` / `Cmd` + `K` | Command palette |
-| `j` / `k` | Move between cards or list rows |
-| `Enter` | Open focused card/row |
-| `e` | Edit focused task |
-| `x` | Complete focused task |
-| `g` `p` | Go to projects |
-| `g` `d` | Go to docs |
-| `g` `i` | Go to inbox |
-| `/` | Focus search |
-| `?` | Shortcut help |
+Read-only GitHub integration provides:
 
-Shortcuts are ignored while typing in an input, textarea, select or content
-editable element.
+- Repository descriptions, stars, forks and open issue counts.
+- Programming language and default branch.
+- Last-push information.
+- Ten most recent commits.
+- Open issues and pull requests.
+- Quick links to Code, Issues, Pull requests, Actions and Releases.
+
+Repository data is cached in memory and SQLite for ten minutes. Individual API failures do not prevent other sections from rendering.
+
+### AI operations
+
+AI mode turns the board into an operational interface for Scribbles Cloud.
+
+- Automatic job cards synchronized from the Scribbles API.
+- Scheduler-owned job states and status-to-column mapping.
+- Needs attention column for failed jobs.
+- Job badges for workload, accelerator, worker and attempt.
+- Runs table with submission and sweep support.
+- Compare view for experiment reproducibility.
+- Fleet dashboard for worker capacity and availability.
+- Models view for registered model versions.
+- Operations console for Scribbles API routes.
+- Cluster dashboard powered by Prometheus.
+- MLflow experiment and artifact browser.
+- Loki log viewer with per-job filtering.
+- Cancel, retry and submit actions.
+- In-app ntfy publishing and subscriptions.
+- Optional Telegram training reports.
+
+### Customization
+
+- Project icons, accent colors, banners and external links.
+- Drag-and-drop project ordering.
+- Label editing, recoloring and deletion.
+- Seven built-in themes and a custom palette editor.
+- External sidebar shortcuts for Mallard's Hub and Scribbles.
+
+### Monitoring and reliability
+
+- Prometheus metrics at `GET /metrics`.
+- Health endpoint at `GET /healthz`.
+- Litestream continuous SQLite replication.
+- Silo object storage for attachments and database backups.
+- Single-user authentication with bcrypt and signed sessions.
+- CSRF protection and bearer-token JSON API authentication.
+- Responsive layout and PWA support.
 
 ---
 
@@ -123,437 +145,563 @@ editable element.
 Requirements: Docker Engine with Compose v2.
 
 ```bash
-cp .env.example .env      # then edit secrets — or use the provided .env
+cp .env.example .env
+# Edit credentials and integration settings.
+
 docker compose up -d --build
 ```
 
-The default `.env` in this repository is pre-filled so the stack boots, with:
+The default deployment uses:
 
-- login password **`moscovy`** (change this before exposing the app),
-- an API token,
-- a valid Silo (pgsty/minio) root user and password,
-- `GITHUB_TOKEN` intentionally blank.
+- Board HTTP: `8080`
+- Silo S3 API: internal port `9000`
+- Silo console: internal port `9001`
+- Optional webhook listener: `8181`
+- Optional Training Intelligence dashboard: `8090`
 
-Open `http://<host>:8080` and sign in. PostgreSQL is not involved; all state is
-in the `board-data` volume.
+The board uses SQLite. PostgreSQL is not involved in board persistence.
 
-Check the stack:
+Check the deployment:
 
 ```bash
 docker compose ps
+
 curl -fsS http://127.0.0.1:8080/healthz
+
 docker compose logs -f board
 ```
 
-### Optional training intelligence
+Open:
 
-The `intelligence` service is opt-in and separate from the board. It reads the
-Scribbles API, MLflow, Prometheus and Loki over the Docker network, generates
-the five report types, narrates them with llama-swap, and posts to Telegram.
-It also serves a read-only training/worker dashboard on port `8090`.
-
-```bash
-docker compose --profile intelligence up -d --build
-curl -fsS http://127.0.0.1:8090/healthz
-open http://<host>:8090/dashboard
+```text
+http://<host>:8080
 ```
 
-Its endpoints are `MLFLOW_URL=http://mlflow:5000`,
-`PROMETHEUS_URL=http://prometheus:9090` and `LOKI_URL=http://loki:3100` by
-default; PostgreSQL is internal and is not used by this service. See
-[`scribbles-intelligence/README.md`](scribbles-intelligence/README.md).
+Change the sample credentials before exposing the application.
 
-### Change credentials
+## Portainer deployment
 
-```bash
-# On the host with Go installed:
-go run ./cmd/board hash "my new password"
+The production deployment is designed to run as a Portainer stack.
 
-# Or through the container:
-docker compose run --rm board hash "my new password"
-```
+1. Open **Stacks → Add stack → Repository**.
+2. Point Portainer to the repository.
+3. Set the Compose path to `docker-compose.yml`.
+4. Configure environment variables.
+5. Ensure `litestream.yml` is available in the stack directory.
+6. Deploy the stack.
 
-Put the output in `BOARD_PASSWORD_HASH` (single-quoted, `$` is fine), and set a
-new random `BOARD_API_TOKEN` (`openssl rand -hex 24`). Recreate the stack:
+The board image is built from the Dockerfile.
 
-```bash
-docker compose up -d
-```
+The deployment includes:
+
+- `board`
+- `minio`
+- `minio-init`
+- `litestream`
+
+The board joins the application network and the external `monitoring` network.
+
+The monitoring network provides access to Prometheus and Loki without publishing those services' internal ports specifically for the board.
+
+Put a TLS reverse proxy in front of port `8080`. Traefik, Caddy and nginx are suitable options.
 
 ---
 
-## Portainer
+## Storage architecture
 
-1. **Stacks → Add stack → Repository** and point at this repository, compose
-   path `docker-compose.yml`.
-2. If your Portainer setup does not read `.env` automatically, paste the
-   variables from `.env` into the stack’s **Environment variables** editor
-   (they are referenced by `${...}` in the compose file).
-3. Ensure `litestream.yml` is present in the stack directory; it is mounted
-   read-only.
-4. Deploy. Portainer builds the `board` image from the Dockerfile and starts
-   `board`, `minio`, the one-shot `minio-init`, and `litestream`.
-5. Put a TLS reverse proxy in front of port `8080` (Caddy, Traefik, nginx).
-   The session cookie is marked `Secure` automatically when the request is
-   HTTPS or `X-Forwarded-Proto: https`.
+### Silo MinIO
 
-If your Portainer cannot build images, build and push `moscovy:latest`
-yourself, then replace `build:` with the published `image:`.
+The deployment uses [Silo](https://silo.pgsty.com/), the community-maintained MinIO fork published as `pgsty/minio`.
+
+Silo provides S3-compatible object storage for the board.
+
+Two buckets are created automatically:
+
+| Bucket | Purpose |
+|---|---|
+| `board-uploads` | Images, PDFs and attachments |
+| `board-backups` | Litestream SQLite replication |
+
+The `minio-init` container uses Silo's bundled `mcli` client to create both buckets idempotently.
+
+The board and Litestream connect to Silo through the internal Docker network.
+
+Neither the S3 API (`9000`) nor the console (`9001`) is published to the host by default.
+
+The board uses path-style S3 requests and supports a configurable endpoint and region.
+
+If S3 is not configured, uploads fall back to local storage under `$BOARD_DATA_DIR/uploads`.
+
+### Litestream
+
+Litestream continuously replicates the SQLite database to the `board-backups` bucket.
+
+The deployment uses:
+
+- SQLite WAL mode.
+- Continuous replication.
+- Ten-second replication intervals.
+- Twenty-four-hour snapshots.
+- Seven-day retention.
+
+The Litestream configuration is mounted read-only into the container.
+
+Silo provides durable object storage for attachments. The `minio-data` volume should also be backed up separately if an additional storage location is required.
 
 ---
 
-## Silo MinIO (S3) details
+## Monitoring and observability
 
-The stack runs [Silo](https://silo.pgsty.com/), the community-maintained
-MinIO fork published as `pgsty/minio`. The server image is pinned with
-`MINIO_IMAGE` (`RELEASE.2026-08-04T00-00-00Z` by default).
+Scribbles Board integrates with the existing Mallard Cloud monitoring stack.
 
-`minio` starts Silo with `server /data --console-address ":9001"` and reads
-`MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` from `.env`. The S3 API listens on
-`9000` and the web console on `9001`; neither port is published.
+### Prometheus
 
-A one-shot `minio-init` container runs Silo's bundled `mcli`:
+The board exposes its own metrics at:
 
-```bash
-mcli mb --ignore-existing local/board-uploads local/board-backups
+```text
+GET /metrics
 ```
 
-It creates both buckets idempotently and exits; the board and Litestream wait
-for it before starting. Nothing needs to be done manually.
+It also queries Prometheus for cluster information.
 
-Inspect it (the container carries the root credentials):
+The Cluster page displays:
 
-```bash
-docker compose exec minio sh -c \
-  'mcli alias set local http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" &&
-   mcli ls local && mcli du local'
+- Scribbles API availability.
+- Worker availability.
+- MLflow availability.
+- Loki availability.
+- Training activity.
+- Board health.
+- Cluster resource metrics.
+
+If Prometheus is unreachable, the dashboard displays `unknown` instead of failing.
+
+### Loki
+
+The board uses Loki for querying training and infrastructure logs.
+
+The backend accesses Loki over the internal Docker network:
+
+```env
+LOKI_URL=http://loki:3100
 ```
 
-The S3 API (9000) and console (9001) are **not published**; the board and
-Litestream reach Silo over the internal compose network. To open the console
-from your machine, temporarily publish `127.0.0.1:9001:9001` or use
-`docker compose exec`.
+The browser-facing Grafana Explore link is configured separately:
 
-The board uses path-style S3 requests with the region from `S3_REGION`
-(`us-east-1` by default) and a custom endpoint.
+```env
+BOARD_LINK_LOKI=http://192.168.1.121:3000/explore
+```
 
-If you prefer not to use Silo, leave `S3_ENDPOINT` unset (or blank) and the
-app stores uploads under `$BOARD_DATA_DIR/uploads` on the local volume. All
-upload/download routes behave identically.
+These settings serve different purposes:
+
+- `LOKI_URL` is used by the Go backend to execute LogQL queries.
+- `BOARD_LINK_LOKI` is used for browser navigation to Grafana Explore.
+
+The Logs page supports LogQL queries and time-range selection.
+
+Individual job pages include a Loki logs shortcut that opens the Logs page filtered by job ID.
+
+### Grafana
+
+Grafana is accessed through configurable links.
+
+```env
+BOARD_LINK_GRAFANA=http://192.168.1.121:3000
+```
+
+The board does not replace Grafana. It provides an operational interface with direct access to the existing monitoring environment.
 
 ---
 
 ## Configuration
 
-All settings are environment variables (see `.env.example`).
+All settings are environment variables. See `.env.example`.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `BOARD_ADDR` | `:8080` | Listen address |
-| `BOARD_DB_PATH` | `./data/board.db` | SQLite file (WAL) |
-| `BOARD_DATA_DIR` | `./data` | Local upload storage when S3 is not configured |
-| `BOARD_PASSWORD_HASH` | — | bcrypt hash for web login (`board hash "pw"`) |
-| `BOARD_API_TOKEN` | — | Bearer token for `/api/v1` |
-| `S3_ENDPOINT` | — | Silo S3 endpoint, e.g. `http://minio:9000` |
+| `BOARD_ADDR` | `:8080` | HTTP listen address |
+| `BOARD_DB_PATH` | `./data/board.db` | SQLite database |
+| `BOARD_DATA_DIR` | `./data` | Local upload storage |
+| `BOARD_PASSWORD_HASH` | — | bcrypt login password hash |
+| `BOARD_API_TOKEN` | — | JSON API bearer token |
+| `BOARD_MODE` | `pm` | `pm` or `ai` |
+| `BOARD_PROJECT_KEY` | `ML` | Automatic job project |
+| `BOARD_PROJECT_NAME` | `Scribbles AI` | Automatic project name |
+| `S3_ENDPOINT` | — | Silo S3 endpoint |
 | `S3_REGION` | `us-east-1` | S3 region |
-| `S3_BUCKET` | `board-uploads` | Uploads bucket |
-| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | `MINIO_ROOT_*` | S3 key pair; compose maps the Silo root credentials |
-| `MINIO_IMAGE` | `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` | Silo server image |
-| `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` | — | Silo root credentials used by the board, init and Litestream |
-| `BOARD_MODE` | `pm` | `pm` or `ai`; `ai` enables all integration modules |
-| `BOARD_PROJECT_KEY` | `ML` | Project that receives automatic job cards |
-| `BOARD_PROJECT_NAME` | `Scribbles AI` | Display name of that project |
-| `SCRIBBLES_API_URL` | `http://127.0.0.1:8181` | Scribbles API base URL |
-| `SCRIBBLES_API_TOKEN` | blank | Dedicated service token; falls back to `WORKER_TOKEN` |
-| `WORKER_TOKEN` | blank | Token the API uses for worker routes (fallback above) |
-| `BOARD_PROMETHEUS_URL` | `http://192.168.1.121:9090` | Prometheus base URL for `/cluster` |
-| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | blank | Defaults for the Telegram channel; the UI overrides them |
-| `HOOK_LISTEN` | blank | Webhook listener address, e.g. `:8181` |
-| `HOOK_SECRET` | blank | HMAC secret for `X-Scribbles-Signature` |
-| `BOARD_LINK_MLFLOW` | blank | MLflow base URL (`http://host:5000`) or a UI template; the MLflow page reads the API from it |
-| `BOARD_LINK_GRAFANA` | blank | URL template for the Grafana button |
-| `BOARD_LINK_LOKI` | blank | Loki base URL (`http://host:3100`) or a query template; the Logs page uses it |
-| `BOARD_LINK_WORKERS` | blank | URL template for the worker page |
-| `ALERT_WORKER_OFFLINE_MINUTES` | `10` | Silent-worker alert threshold |
-| `ALERT_QUEUED_MINUTES` | `15` | Stuck-queued alert threshold |
-| `GITHUB_TOKEN` | blank | Fine-grained, read-only repo metadata token |
-| `BOARD_HUB_URL` | `http://192.168.1.121:9088/hub` | External “Mallard's Hub” sidebar link |
-| `BOARD_SCRIBBLES_URL` | `http://192.168.1.121:8181/main` | External “Scribbles” sidebar link |
+| `S3_BUCKET` | `board-uploads` | Upload bucket |
+| `S3_ACCESS_KEY` | `MINIO_ROOT_USER` | S3 access key |
+| `S3_SECRET_KEY` | `MINIO_ROOT_PASSWORD` | S3 secret |
+| `MINIO_IMAGE` | `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` | Silo image |
+| `MINIO_ROOT_USER` | — | Silo root user |
+| `MINIO_ROOT_PASSWORD` | — | Silo root password |
+| `SCRIBBLES_API_URL` | `http://127.0.0.1:8181` | Scribbles API |
+| `SCRIBBLES_API_TOKEN` | blank | Dedicated API token |
+| `WORKER_TOKEN` | blank | Worker API token fallback |
+| `BOARD_PROMETHEUS_URL` | `http://192.168.1.121:9090` | Prometheus endpoint |
+| `BOARD_LINK_MLFLOW` | blank | MLflow browser link |
+| `BOARD_LINK_GRAFANA` | blank | Grafana browser link |
+| `BOARD_LINK_LOKI` | blank | Grafana Explore browser link |
+| `BOARD_LINK_WORKERS` | blank | Worker page link |
+| `BOARD_HUB_URL` | `http://192.168.1.121:9088/hub` | Mallard Hub shortcut |
+| `BOARD_SCRIBBLES_URL` | `http://192.168.1.121:8181/main` | Scribbles shortcut |
+| `HOOK_LISTEN` | blank | Webhook listener |
+| `HOOK_SECRET` | blank | Webhook HMAC secret |
+| `GITHUB_TOKEN` | blank | Read-only GitHub token |
+| `TELEGRAM_BOT_TOKEN` | blank | Telegram bot token |
+| `TELEGRAM_CHAT_ID` | blank | Telegram destination |
+| `NTFY_URL` | blank | ntfy server |
+| `NTFY_TOPIC` | blank | ntfy topic |
 | `MAX_UPLOAD_MB` | `20` | Upload size limit |
-| `NTFY_URL` / `NTFY_TOPIC` | blank | First-run defaults for the in-app Notifications channel |
+| `ALERT_WORKER_OFFLINE_MINUTES` | `10` | Offline worker threshold |
+| `ALERT_QUEUED_MINUTES` | `15` | Stuck queued-job threshold |
 
-Auth is enabled when `BOARD_PASSWORD_HASH` is set. If it is empty, the UI is
-open and `/login` redirects to the dashboard — only use that for local
-development. The JSON API is enabled only when `BOARD_API_TOKEN` is set.
+### Internal and external URLs
 
-### GitHub token
+When deploying through Docker Compose, distinguish between container-to-container communication and browser navigation.
 
-Create a **fine-grained personal access token** with read-only access to
-repository metadata (and access to the repos you want to see). For the full
-activity panel grant **Metadata: read**, **Contents: read** (recent commits),
-**Issues: read** and **Pull requests: read**. Leave `GITHUB_TOKEN=` blank in
-`.env` until then; the app still works, the project settings page explains that
-the repo picker is disabled, and the board simply omits the GitHub panel. The
-token is only read by the Go backend and is never sent to the browser.
+For example:
 
-Linking a repo and opening the project loads a snapshot of that repo. The
-snapshot is cached in memory and SQLite for 10 minutes, so navigating between
-the board and settings does not re-hit GitHub. Use the **Refresh** button in
-the panel (or settings) to force a new fetch. If GitHub is unreachable, the last
-cached snapshot is shown with the error attached; if only one part fails (for
-example the commits call), the rest of the panel still renders.
+| Service | Internal URL | Browser URL |
+|---|---|---|
+| Loki | `http://loki:3100` | Grafana Explore |
+| Prometheus | `http://prometheus:9090` | Grafana |
+| MLflow | `http://mlflow:5000` | Configured MLflow UI |
+| Silo | `http://minio:9000` | Not published by default |
+| Scribbles | Configured API endpoint | Configured application URL |
+
+Docker service names are resolved inside the Docker network. They are not automatically accessible from a user's browser.
 
 ---
 
 ## Scribbles AI mode
 
-`BOARD_MODE=ai` turns the board into the AI job board. The board is a mirror:
-Scribbles Cloud stays the source of truth for job state, MLflow for curves and
-model versions. Every job card is keyed on `scribbles_job_id`, so applying the
-same job twice is idempotent, and a lost SQLite file is rebuilt from the API.
+`BOARD_MODE=ai` turns the board into the AI job board.
 
-The API contract this build targets is the one in the companion `scribs/`
-folder (FastAPI jobs + workers routers). That folder is a reference copy: it is
-ignored by git and Docker and is never compiled into the board.
+The board is a mirror of Scribbles Cloud, not another scheduler.
 
-### How jobs reach the board
+Scribbles remains the source of truth for job state, while MLflow remains the source of truth for experiment tracking and model artifacts.
 
-Every 60 seconds the sync loop calls:
+Every job card is keyed by `scribbles_job_id`, making synchronization idempotent. If the board's SQLite database is lost, its job cards can be rebuilt from the Scribbles API.
 
-| Call | Purpose |
+### Job synchronization
+
+Every 60 seconds, the synchronization loop calls:
+
+| API | Purpose |
 |---|---|
-| `GET /jobs?limit=200` | Create/update job cards and their status |
-| `GET /workers` | Refresh the Fleet view and worker alerts |
-| `GET /jobs/{job_id}/metrics` | Attach metric history to running and finished jobs |
+| `GET /jobs?limit=200` | Synchronize job cards |
+| `GET /workers` | Refresh Fleet |
+| `GET /jobs/{job_id}/metrics` | Retrieve job metric history |
 
-There is no `/events` outbox and no `/healthz` in the API. The sync cursor is
-the highest job id seen and is stored in `sync_state`; an empty job table
-triggers a full rebuild from `GET /jobs`. If the API is unreachable, the cards
-already on the board stay visible and the error is shown on the Operations
-page. The legacy signed webhook listener (`HOOK_LISTEN`) still exists for
-external senders, but nothing in the Scribbles API posts to it.
+The highest job ID seen is stored in `sync_state`.
 
-Job responses use `job_id`, `job_status`, `config` (with the workload type in
-`config.type`), `execution_target` (`worker` or `kubernetes`), `requirements`,
-`error`, `mlflow_run_id` and the created/started/updated/finished timestamps.
-The database also tracks attempt, worker and group, but the response model does
-not expose them yet: the board keeps values it learned from a submission or a
-webhook instead of clearing them, and leaves the badges empty otherwise. Workers use
-`worker_id`, `platform`, `architecture`, `runtime`, `agent_version`,
-`max_concurrent_jobs`, `available_memory_mb`, `capabilities`, `metadata`,
-`status` and `last_seen_at`. Worker routes require `WORKER_TOKEN`;
-`SCRIBBLES_API_TOKEN` falls back to it when no dedicated token is set.
+If the API becomes unreachable, existing cards remain visible and the error appears on the Operations page.
 
-### Job status to column
+The signed webhook listener remains available for external senders, but the normal Scribbles synchronization path uses API polling.
 
-| Scribbles status | Column | Notes |
-|---|---|---|
-| `QUEUED` | Todo | Badge shows the accelerator |
-| `SUBMITTING` | In Progress | Kubernetes path |
-| `RUNNING` | In Progress | Worker, accelerator and attempt badges |
-| `SUCCEEDED` | Done | Final metrics saved in `run_snapshots` |
-| `FAILED` | **Needs attention** | Labeled `failed`; notification; Retry resubmits |
-| `CANCELLED` | Done | Labeled `cancelled` |
+### Job status mapping
 
-The project (`ML` by default) is created with a **Needs attention** column on
-first start. Job cards are scheduler-owned: drag and drop is disabled for them,
-Complete is rejected and the move API returns `409`; Cancel and Retry call the
-Scribbles API instead. Retry resubmits the stored `config` because the API has
-no retry route.
-
-### Operations console
-
-`/operations` lists every route in the catalog with method, path, a summary
-and a sample body. Firing a route opens an inline result with status, duration
-and a pretty-printed JSON body. Path placeholders (`{job_id}`, `{worker_id}`)
-get their own inputs. The catalog mirrors the API exactly:
-
-| Group | Routes |
+| Scribbles status | Board column |
 |---|---|
-| Jobs | `GET /jobs`, `POST /jobs`, `GET /jobs/{job_id}`, `POST /jobs/{job_id}/cancel`, `GET /jobs/{job_id}/metrics` |
-| Workers (`WORKER_TOKEN`) | `GET /workers`, `POST /workers/register`, `GET /workers/{worker_id}`, `POST /workers/{worker_id}/heartbeat`, `POST /workers/{worker_id}/claim`, `GET /workers/{worker_id}/jobs`, `GET /workers/{worker_id}/capacity`, `GET /workers/{worker_id}/jobs/{job_id}/status`, `POST /workers/{worker_id}/jobs/{job_id}/metrics`, `POST .../complete`, `POST .../fail` |
-| Kubernetes | `GET /jobs?job_status=SUBMITTING`, `POST /jobs` with `execution_target: "kubernetes"`, `POST /jobs/{job_id}/cancel` |
+| `QUEUED` | Todo |
+| `SUBMITTING` | In Progress |
+| `RUNNING` | In Progress |
+| `SUCCEEDED` | Done |
+| `FAILED` | Needs attention |
+| `CANCELLED` | Done |
 
-The page also shows API reachability (a one-row `GET /jobs` probe), whether a
-token is configured, the sync cursor and the worker/template counts. The
-**Kubernetes controller** section explains the controller flow and submits a
-Kubernetes-targeted job; it does not pretend to control a controller it cannot
-reach.
+Scheduler-owned job cards cannot be manually moved or completed.
 
-### Submitting and sweeping
+Cancel and Retry actions call the Scribbles API.
 
-`/runs` submits the payload the API accepts:
+Retry resubmits the stored job configuration because the API does not expose a dedicated retry endpoint.
+
+### Main AI views
+
+| View | Purpose |
+|---|---|
+| Board | Kanban with automatic job cards and status badges |
+| Runs | Training history, submission and parameter sweeps |
+| Compare | Side-by-side experiment comparison |
+| Fleet | Worker capacity, hardware and heartbeat information |
+| Models | Registered model versions and artifacts |
+| Operations | API route catalog and execution console |
+| Cluster | Prometheus-backed infrastructure dashboard |
+| MLflow | Experiments, metrics, parameters and artifacts |
+| Logs | Loki LogQL interface |
+
+### Runs and sweeps
+
+The Runs page supports direct job submission.
+
+Example:
 
 ```json
 {
-  "config": {"type": "mnist_mlp", "epochs": 2, "batch_size": 64,
-             "learning_rate": 0.001, "hidden_size": 128},
-  "requirements": {"platforms": ["linux"], "architectures": ["x86_64"],
-                   "accelerator": "cpu", "min_memory_mb": 512, "min_vram_mb": 0},
+  "config": {
+    "type": "mnist_mlp",
+    "epochs": 2,
+    "batch_size": 64,
+    "learning_rate": 0.001,
+    "hidden_size": 128
+  },
+  "requirements": {
+    "platforms": ["linux"],
+    "architectures": ["x86_64"],
+    "accelerator": "cpu",
+    "min_memory_mb": 512,
+    "min_vram_mb": 0
+  },
   "execution_target": "worker"
 }
 ```
 
-The form exposes the workload type plus a JSON config, the requirement fields
-above, and a target (`worker` or `kubernetes`). Templates store the same
-payload. A sweep expands a parameter grid into one job per combination (capped
-at 50) under a single `sweep-*` group and creates one collapsed group card. A
-job card can be duplicated with an edited config from its item page.
+The submission interface supports:
 
-### Views and actions
+- Workload configuration.
+- Platform and architecture requirements.
+- Accelerator requirements.
+- Minimum RAM and VRAM.
+- Worker or Kubernetes execution targets.
 
-- **Board**: kanban plus the Needs attention column, job badges, scheduler-owned
-  cards and one collapsed group card per sweep.
-- **Runs** (`/runs`): job table with status, worker, duration, primary metric,
-  filters and submit/sweep forms.
-- **Compare** (`/compare`): up to six runs side by side, final metrics plus a
-  reproducibility block (type, worker, hardware, duration, commit, seed).
-- **Fleet** (`/fleet`): worker status, slots, free RAM/VRAM and last heartbeat,
-  with active and queued jobs.
-- **Models** (`/models`): registered model versions with source job, MLflow and
-  artifact links.
-- **Operations** (`/operations`): route catalog, API console and the Kubernetes
-  controller section.
-- **Cluster** (`/cluster`): Prometheus checks for the API, workers, MLflow,
-  Loki, training activity and the board's own health; unreachable Prometheus
-  shows `unknown` instead of failing the page.
-- **MLflow** (`/mlflow`): recent runs with status, epochs, learning rate, train
-  loss and validation accuracy; one run shows every metric, hyperparameter and
-  downloadable artifact.
-- **Logs** (`/logs`): LogQL against Loki with a time range. A job's **Loki
-  logs** button opens this page filtered to that job id.
-- **Item page**: scheduler fields, metric history, and buttons for MLflow,
-  Grafana, Loki logs and the worker page, built from `BOARD_LINK_*` templates
-  (`{job_id}`, `{run_id}`, `{worker_id}`, `{group_id}`). **Write-up** creates a
-  doc pre-filled with config, metrics, reproducibility fields and links.
+Parameter sweeps expand a parameter grid into individual jobs, capped at 50 combinations, under a shared group.
 
-### Notifications
+### Compare
 
-`/notifications` (labelled **Notifications** in the sidebar) configures both
-channels inside the app; everything is stored in SQLite and nothing here has to
-be set through env. Both channels default to **off**.
+Compare supports up to six runs side by side.
 
-- **ntfy**: server URL, topic and event kinds. Publishing uses
-  `POST {url}/{topic}`. **Subscribe** additionally polls
-  `{url}/{topic}/json?poll=1&since=<timestamp>` every 30 seconds and stores
-  incoming messages on the Notifications page, so the board can both send and
-  receive. The server field starts with the hosted instance
-  `http://192.168.1.121:8091/` and can point at any other ntfy.
-- **Telegram bot**: paste a bot token and chat id, pick outcomes and enable it.
-  The bot is a **training-report summarizer**, not a copy of the ntfy feed: when
-  a job succeeds or fails it sends a report with the experiment, job, worker,
-  duration, initial/final loss and accuracy, epochs, improvements, GPU/CPU/RAM
-  peaks (when the worker reported them), a short analysis and a recommendation.
-  Training completion is on by default; failures can be enabled too. Anything
-  the API did not report is omitted rather than guessed. Tokens are masked in
-  the UI and only cleared explicitly.
-- ntfy keeps the short event alerts (failures, group completion, fleet,
-  reminders); Telegram never receives those messages.
+The reproducibility information includes:
 
-Send a test from the channel card before relying on it. Event kinds are
-`job.succeeded`, `job.failed`, `job.group`, `worker.offline`, `job.queued` and
-`reminder`.
+- Workload type.
+- Worker.
+- Hardware.
+- Duration.
+- Commit.
+- Seed.
+- Final metrics.
 
-### Customizing the board
+### Fleet
 
-- **Projects**: name, description, emoji icon, accent color, banner image and
-  up to a handful of links (label + URL). Banners accept the same image
-  uploads as the editor. Dashboard order is drag and drop and is stored per
-  project.
-- **Labels**: the settings label editor renames, recolors and deletes labels;
-  items using a deleted label simply lose it.
-- **Tasks, docs, states, themes**: everything that was editable in `pm` mode
-  remains editable in `ai` mode. Job cards are the only deliberate exception.
-- **Notifications and integrations**: ntfy/Telegram in `/notifications`,
-  MLflow/Loki/Prometheus URLs through env (below) and in-app links.
+Fleet displays:
 
-### Metrics
+- Worker status.
+- Available execution slots.
+- Free RAM and VRAM.
+- Hardware information.
+- Last heartbeat.
+- Active jobs.
+- Queued jobs.
 
-`/metrics` exposes the board's own Prometheus counters on top of the cluster
-checks:
+### Models
 
+The Models page displays registered model versions, their source jobs, MLflow links and artifact links.
+
+### Operations
+
+The Operations console provides access to the Scribbles API route catalog.
+
+It displays:
+
+- HTTP method and endpoint.
+- Route descriptions.
+- Sample request bodies.
+- Path parameter inputs.
+- Request duration.
+- HTTP response status.
+- Formatted JSON responses.
+
+The Kubernetes controller section documents the controller flow and allows Kubernetes-targeted job submission. It observes controller progress through job status rather than controlling the controller directly.
+
+---
+
+## Notifications
+
+Notifications are configured inside the board.
+
+Both channels are disabled by default.
+
+### ntfy
+
+ntfy handles short operational notifications:
+
+- Job failures.
+- Group completion.
+- Worker offline alerts.
+- Queued-job alerts.
+- Due-date reminders.
+
+The board supports both publishing and subscribing.
+
+Publishing uses:
+
+```text
+POST {url}/{topic}
 ```
-scribbles_sync_cursor
-scribbles_sync_lag_seconds
-scribbles_events_applied
-scribbles_events_errors
-scribbles_jobs_failed_total
+
+Subscription uses:
+
+```text
+GET {url}/{topic}/json?poll=1&since=<timestamp>
 ```
+
+The board polls for incoming messages every 30 seconds and stores them in its Notifications page.
+
+The default hosted ntfy instance is:
+
+```text
+http://192.168.1.121:8091/
+```
+
+This can be changed to another ntfy server.
+
+### Telegram
+
+Telegram is used as a training-report summarizer, not as a duplicate of the ntfy notification feed.
+
+When a training job succeeds or fails, the board can generate a report containing:
+
+- Experiment and job information.
+- Worker and hardware.
+- Training duration.
+- Initial and final loss.
+- Accuracy.
+- Epochs.
+- Improvements.
+- GPU, CPU and RAM peaks when available.
+- Short analysis and recommendation.
+
+Training completion notifications are enabled by default. Failure notifications can also be enabled.
+
+Information not reported by the API is omitted rather than guessed.
+
+Tokens are masked in the UI and only cleared explicitly.
+
+**The distinction is intentional:**
+
+- ntfy = operational alerts.
+- Telegram = training summaries and experiment results.
+
+---
 
 ## Training Intelligence service
 
-`scribbles-intelligence/` is a standalone Go module and container. It is the
-LLM-assisted layer above the board's deterministic Telegram session report. It
-never writes jobs, cancels work or touches PostgreSQL; it is safe to stop and
-remove.
+`scribbles-intelligence/` is a standalone Go module and container.
 
-```
+It provides an additional analysis layer above the board's deterministic Telegram training reports.
+
+It is read-only. It does not create jobs, cancel work, retry jobs or connect directly to PostgreSQL.
+
+### Architecture
+
+```text
 Scribbles API ─┐
 MLflow ────────┤
-Prometheus ────┼──> collectors → Go statistics → structured facts → llama-swap
-Loki ──────────┘                                      │                  │
-                                                      └──> Telegram <────┘
+Prometheus ────┼──> Collectors
+Loki ──────────┘        |
+                        v
+                 Go Statistics
+                        |
+                        v
+                Structured Facts
+                        |
+                        v
+                    llama-swap
+                        |
+                        v
+                    Telegram
 ```
 
-**Reports** (Telegram):
+All numerical analysis is computed in Go.
 
-1. **Session summaries** — one run's experiment, worker, hardware, duration,
-   loss/accuracy curve endpoints, epochs, stability, GPU/CPU/RAM peaks,
-   artifacts and recommendation.
-2. **Run comparisons** — completed groups/sweeps: differing hyperparameters,
-   hardware, duration, final metrics and the best run; different datasets are
-   never ranked.
-3. **Improvement analysis** — newest group run versus the previous successful
-   run of the same experiment, with accuracy points, loss percentage, effect
-   size and an explicit verdict.
-4. **Fleet summaries** — worker contribution, success rate, training time,
-   utilisation estimate, free VRAM/RAM, GPU and cluster pressure.
-5. **Daily/weekly reports** — platform-wide activity, experiments, top runs,
-   worker participation and anomalies.
+The LLM receives structured facts and sanitized, untrusted logs. Its role is to narrate the results in a short explanation, not calculate the metrics.
 
-All numbers are computed in Go. The model receives only structured facts and
-sanitized, untrusted logs; it writes 3–5 sentences. If llama-swap is down or
-returns garbage, the deterministic analysis is sent instead. The first start
-records existing jobs, so deploying it does not replay history. SQLite claims
-prevent a restart from reposting the same report.
+If llama-swap is unavailable or produces an unusable response, the service falls back to deterministic analysis.
 
-**Dashboard** (`:8090/dashboard`): latest MLflow loss/accuracy curves, recent
-experiment runs and params, Scribbles worker capacity (slots, GPU, free
-VRAM/RAM, heartbeat), Prometheus cluster CPU/memory/disk and recent jobs.
-`/healthz` and `/metrics` are exposed too.
+### Reports
 
-**Configuration** (compose profile passes these through):
+Five report types are supported:
+
+1. **Session summaries** — experiment information, worker, hardware, duration, loss and accuracy curves, resource peaks, artifacts and recommendations.
+2. **Run comparisons** — completed groups and sweeps, differing parameters, hardware, duration and final metrics.
+3. **Improvement analysis** — newest group run versus the previous successful run of the same experiment.
+4. **Fleet summaries** — worker contribution, success rate, training time, utilization estimates, free VRAM/RAM and cluster pressure.
+5. **Daily and weekly reports** — platform-wide activity, experiments, top runs, worker participation and anomalies.
+
+Different datasets are never ranked against each other.
+
+SQLite report claims prevent duplicate Telegram messages after restarts.
+
+The first start records existing jobs to avoid replaying historical reports.
+
+### Intelligence dashboard
+
+The optional dashboard listens on port `8090`.
+
+```text
+/dashboard
+```
+
+It displays:
+
+- Latest MLflow loss and accuracy curves.
+- Recent experiment runs and parameters.
+- Scribbles worker capacity.
+- Available slots.
+- GPU information.
+- Free VRAM and RAM.
+- Worker heartbeats.
+- Prometheus cluster CPU, memory and disk metrics.
+- Recent jobs.
+
+Health and metrics endpoints are also exposed.
+
+### Deployment
+
+The service is optional and can be started using the Compose profile:
+
+```bash
+docker compose --profile intelligence up -d --build
+```
+
+Check health:
+
+```bash
+curl -fsS http://127.0.0.1:8090/healthz
+```
+
+Open:
+
+```text
+http://<host>:8090/dashboard
+```
+
+### Configuration
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `MLFLOW_URL` | `http://mlflow:5000` | MLflow tracking server |
-| `PROMETHEUS_URL` | `http://prometheus:9090` | Cluster metrics |
-| `LOKI_URL` | `http://loki:3100` | Log tail context |
-| `LLAMA_SWAP_URL` | `http://192.168.1.121:11435` | llama-swap endpoint |
-| `LLM_MODEL` | `qwen2.5-0.5b` | Model id served by llama-swap |
-| `LLM_ENABLED` | `1` | `0` = deterministic reports only |
-| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | blank | Report delivery |
-| `TELEGRAM_COMMANDS` | `0` | Optional `/status`, `/session`, `/compare`, `/fleet`, `/daily` |
-| `INTELLIGENCE_DB_PATH` | `./data/intelligence.db` (container `/data`) | Dedupe state |
-| `POLL_INTERVAL` | `60s` | Job detection |
-| `FLEET_INTERVAL` | `6h` | Fleet cadence |
-| `DAILY_AT` / `WEEKLY_AT` | `08:00` / `Mon 08:00` | Local report times |
-| `TIMEZONE` | `UTC` | Report day boundary |
+| `PROMETHEUS_URL` | `http://prometheus:9090` | Prometheus |
+| `LOKI_URL` | `http://loki:3100` | Loki |
+| `LLAMA_SWAP_URL` | `http://192.168.1.121:11435` | Local LLM endpoint |
+| `LLM_MODEL` | `qwen2.5-0.5b` | Model ID |
+| `LLM_ENABLED` | `1` | Enable or disable LLM narration |
+| `TELEGRAM_BOT_TOKEN` | blank | Telegram bot |
+| `TELEGRAM_CHAT_ID` | blank | Report destination |
+| `TELEGRAM_COMMANDS` | `0` | Optional Telegram commands |
+| `INTELLIGENCE_DB_PATH` | `./data/intelligence.db` | Report deduplication database |
+| `POLL_INTERVAL` | `60s` | Job detection interval |
+| `FLEET_INTERVAL` | `6h` | Fleet report interval |
+| `DAILY_AT` | `08:00` | Daily report |
+| `WEEKLY_AT` | `Mon 08:00` | Weekly report |
+| `TIMEZONE` | `UTC` | Report timezone |
 | `HTTP_ADDR` | `:8090` | Dashboard listener |
 
-To avoid duplicate Telegram messages, give the service a separate report
-chat/topic or turn off the board's Telegram report in **Settings →
-Notifications**. The board's ntfy pub/sub feed is unchanged.
+The Intelligence service accesses Loki and other infrastructure services over the internal Docker network.
 
-### What is not implemented yet
+To avoid duplicate Telegram reports, use a separate report destination or disable the board's Telegram reporting in Settings → Notifications.
 
-The Scribbles API has no checkpoint browser, dataset registry, energy per run,
-worker benchmark history, calendar or dead-letter endpoint, so the board does
-not invent them. The Kubernetes controller is observed through job status only
-(`SUBMITTING` → `RUNNING`); it is not driven directly. ntfy subscriptions are
-poll-based, not a streaming connection. Alerts about a missing compatible
-worker are limited to what the worker heartbeat reports (online workers and
-free VRAM).
+---
 
 ## Local development
 
@@ -564,12 +712,17 @@ export BOARD_DB_PATH="$PWD/data/board.db"
 export BOARD_DATA_DIR="$PWD/data"
 export BOARD_PASSWORD_HASH="$(go run ./cmd/board hash moscovy)"
 export BOARD_API_TOKEN=dev-token
+
 go run ./cmd/board
 ```
 
-Open http://127.0.0.1:8080. Without `S3_ENDPOINT`, uploads go to
-`./data/uploads`. The database is created and migrations are applied on first
-start.
+Open:
+
+```text
+http://127.0.0.1:8080
+```
+
+Without `S3_ENDPOINT`, uploads are stored locally.
 
 Useful checks:
 
@@ -581,105 +734,68 @@ go test ./...
 
 ---
 
-## CLI (quick capture)
+## CLI
 
-The same binary is the capture CLI. Point it at the server and use the API
-token:
+The same binary supports quick capture.
 
 ```bash
 export BOARD_URL=http://127.0.0.1:8080
 export BOARD_API_TOKEN=...
 
 board add "fix nginx config"
-board add --project BOARD --body "Screenshots attached" "Polish empty states"
-board add --url https://board.example.com "From the road"
-go run ./cmd/board add "works without building a binary too"
+
+board add --project BOARD \
+  --body "Screenshots attached" \
+  "Polish empty states"
+
+board add --url https://board.example.com \
+  "From the road"
+
+go run ./cmd/board add "Quick capture without building"
 ```
 
-Flags may appear before or after the title. The result is printed as
-`BOARD-42 the title`.
+The result is printed as:
+
+```text
+BOARD-42 the title
+```
 
 ---
 
 ## JSON API
 
-All routes require `Authorization: Bearer <BOARD_API_TOKEN>`.
+All routes require:
+
+```http
+Authorization: Bearer <BOARD_API_TOKEN>
+```
 
 | Method | Route |
 |---|---|
-| `GET/POST` | `/api/v1/projects` |
-| `GET/PATCH` | `/api/v1/projects/{id}` |
-| `PUT/DELETE` | `/api/v1/projects/{id}/repo` |
-| `GET/POST` | `/api/v1/projects/{id}/items` |
-| `GET/PATCH/DELETE` | `/api/v1/items/{id}` |
-| `POST` | `/api/v1/items/{id}/move` |
-| `GET/POST` | `/api/v1/docs` |
-| `GET/PATCH/DELETE` | `/api/v1/docs/{id}` |
-| `GET` | `/api/v1/github/repos` |
-| `GET` | `/api/v1/github/repos/{owner}/{repo}` |
-| `GET` | `/api/v1/projects/{id}/github` |
-| `POST` | `/api/v1/capture` |
-| `GET` | `/api/v1/export` |
-| `GET` | `/api/v1/jobs` |
-| `GET` | `/api/v1/runs` |
-| `GET` | `/api/v1/workers` |
-| `GET` | `/api/v1/models` |
-| `GET` | `/api/v1/sync` |
-| `GET/POST` | `/api/v1/labels` |
-| `PATCH/DELETE` | `/api/v1/labels/{id}` |
-| `POST` | `/api/v1/projects/reorder` |
-| `PATCH` | `/api/v1/projects/{id}/branding` |
-| `GET` | `/api/v1/operations/routes` |
-| `POST` | `/api/v1/operations/request` |
-
-Examples:
-
-```bash
-curl -X POST http://127.0.0.1:8080/api/v1/projects \
-  -H "Authorization: Bearer $BOARD_API_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"key":"BOARD","name":"My board","description":"Everything"}'
-
-curl -X POST http://127.0.0.1:8080/api/v1/projects/1/items \
-  -H "Authorization: Bearer $BOARD_API_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"title":"Fix nginx config","body":"See [[Runbook]]","priority":3,"due_date":"2026-12-20"}'
-
-curl -X POST http://127.0.0.1:8080/api/v1/capture \
-  -H "Authorization: Bearer $BOARD_API_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"title":"From the CLI or a shortcut"}'
-```
-
-The GitHub activity endpoints return the same snapshot as the UI and accept
-`?refresh=1` to bypass the 10 minute cache:
-
-```bash
-curl -H "Authorization: Bearer $BOARD_API_TOKEN" \
-  "http://127.0.0.1:8080/api/v1/projects/1/github?refresh=1"
-
-curl -H "Authorization: Bearer $BOARD_API_TOKEN" \
-  "http://127.0.0.1:8080/api/v1/github/repos/acme/rocket"
-```
-
-Errors are JSON: `{"error":"..."}`.
-
----
-
-## Markdown, links and images
-
-- `[[Doc title]]` links to the first live doc with that title (case-insensitive).
-  Unknown titles stay literal.
-- `BOARD-42` and `INBOX-3` autolink to the item. References inside fenced code
-  blocks, indented code and inline code spans are not linked.
-- Every save rebuilds the source’s rows in `links`; items and docs show a
-  “Linked from” panel.
-- Paste or drag an image into the editor. The browser posts it to
-  `/attachments` with the CSRF token, receives `{id,url,filename,markdown}` and
-  inserts `![filename](/files/{id})` at the cursor.
-- Allowed uploads: png, jpeg, gif, webp, svg, pdf. The real content type is
-  sniffed and must match the extension. SVG and PDF are served as downloads
-  with a sandbox CSP; other images are inline. Files are content-addressed by
-  SHA-256, so re-uploading the same bytes deduplicates.
-- Rendered markdown is sanitized with bluemonday; raw HTML in markdown is not
-  trusted.
+| GET/POST | `/api/v1/projects` |
+| GET/PATCH | `/api/v1/projects/{id}` |
+| PUT/DELETE | `/api/v1/projects/{id}/repo` |
+| GET/POST | `/api/v1/projects/{id}/items` |
+| GET/PATCH/DELETE | `/api/v1/items/{id}` |
+| POST | `/api/v1/items/{id}/move` |
+| GET/POST | `/api/v1/docs` |
+| GET/PATCH/DELETE | `/api/v1/docs/{id}` |
+| GET | `/api/v1/github/repos` |
+| GET | `/api/v1/github/repos/{owner}/{repo}` |
+| GET | `/api/v1/projects/{id}/github` |
+| POST | `/api/v1/capture` |
+| GET | `/api/v1/export` |
+| GET | `/api/v1/jobs` |
+| GET | `/api/v1/runs` |
+| GET | `/api/v1/workers` |
+| GET | `/api/v1/models` |
+| GET | `/api/v1/sync` |
+| GET/POST | `/api/v1/labels` |
+| PATCH/DELETE | `/api/v1/labels/{id}` |
+| POST | `/api/v1/projects/reorder` |
+| PATCH | `/api/v1/projects/{id}/branding` |
+| GET | `/api/v1/operations/routes` |
+| POST | `/api/v1/operations/request` |
 
 ---
 
@@ -687,114 +803,153 @@ Errors are JSON: `{"error":"..."}`.
 
 ### Markdown export
 
-`GET /export` (web session) or `GET /api/v1/export` (bearer token) streams a zip:
+The export endpoint streams a ZIP archive containing Markdown documents and attachments.
 
+```text
+GET /export
 ```
+
+For API access:
+
+```text
+GET /api/v1/export
+```
+
+The archive contains:
+
+```text
 items/BOARD-1-fix-nginx-config.md
 items/INBOX-1-captured.md
 docs/1-design.md
 attachments/<id>-<filename>
 ```
 
-Each `.md` file has YAML front matter (title, key, project, state, priority,
-due date, labels, timestamps) followed by the markdown body.
+Each Markdown file includes YAML front matter with its metadata.
 
-### Litestream
+### Database recovery
 
-The `litestream` container replicates `/data/board.db` to the `board-backups`
-Silo bucket every 10 seconds, with 24 hour snapshots and 7 day retention.
-Silo itself is the durable copy of uploads; replicate the `minio-data` volume
-separately if you want a second storage location.
-
-Restore (stop the writers first):
+Stop the writers before restoring:
 
 ```bash
 docker compose stop board litestream
+```
 
-# Move the current database aside (volume name is moscovy_board-data by default)
-docker run --rm -v moscovy_board-data:/data alpine \
-  sh -c 'mv /data/board.db /data/board.db.bak 2>/dev/null || true; rm -f /data/board.db-wal /data/board.db-shm'
+Restore using Litestream:
 
+```bash
 docker compose run --rm --no-deps litestream restore \
-  -config /etc/litestream.yml -o /data/board.db /data/board.db
+  -config /etc/litestream.yml \
+  -o /data/board.db \
+  /data/board.db
+```
 
+Restart:
+
+```bash
 docker compose start board litestream
 ```
 
+The exact Docker volume name depends on the Compose project name.
+
 ---
 
-## Security notes
+## Security
 
-- Single user; no accounts or permissions.
-- Web auth: bcrypt password hash from env, signed session cookie
-  (`HttpOnly`, `SameSite=Lax`, `Secure` on HTTPS), CSRF token required on every
-  non-GET UI request (HTMX/forms send `X-CSRF-Token` / `csrf_token`).
-- API auth: static bearer token compared in constant time.
-- Markdown is sanitized; uploads are size/type checked and served with
-  `X-Content-Type-Options: nosniff`; SVG/PDF downloads carry a sandbox CSP.
-- Silo root credentials and `GITHUB_TOKEN` stay in the backend environment.
-  The compose stack does not publish Silo’s ports.
-- Run behind a TLS reverse proxy; do not expose port 8080 directly to the
-  internet. In AI mode, keep port 8181 on the LAN and let only the Scribbles API
-  host reach it.
-- Webhook bodies are authenticated with an HMAC-SHA256 signature and compared in
-  constant time; the secret never reaches the browser.
-- Rotate the sample password, API token and Silo root credentials before
-  production.
+- Single-user authentication.
+- Bcrypt password hashing.
+- Signed HTTP-only session cookies.
+- SameSite=Lax cookie policy.
+- Secure cookies on HTTPS.
+- CSRF protection on non-GET UI requests.
+- Constant-time bearer-token comparison.
+- Markdown sanitization through bluemonday.
+- Upload size and content-type validation.
+- SHA-256 content-addressed storage.
+- SVG and PDF downloads served with sandbox CSP.
+- Silo credentials remain in the backend environment.
+- GitHub tokens are never sent to the browser.
+- Webhook signatures use HMAC-SHA256.
+- Silo ports are not published by default.
+
+Run behind a TLS reverse proxy.
+
+Do not expose port `8080` directly to the public internet.
+
+In AI mode, restrict the webhook listener to trusted network sources.
+
+Rotate all sample credentials before production.
 
 ---
 
 ## Repository layout
 
-```
-cmd/board/            server entrypoint + `add` / `hash` CLI
-scribbles-intelligence/  optional training intelligence service (separate Go module)
-  cmd/intelligence/      service entrypoint
-  internal/collector/    Scribbles, MLflow, Prometheus and Loki readers
-  internal/analyzer/     deterministic session/comparison/trend/fleet statistics
-  internal/reporter/     five structured reports + Telegram rendering
-  internal/llm/          llama-swap narration with fallback and circuit breaker
-  internal/telegram/     report delivery
-  internal/scheduler/    job transitions and daily/weekly/fleet reports
-  internal/dashboard/    training + worker dashboard
-  internal/state/        SQLite report claims
+```text
+cmd/board/
+    Server entrypoint and add/hash CLI
+
 internal/
-  auth/               sessions, CSRF, bcrypt, bearer token
-  config/             environment loading
-  db/                 SQLite open (single writer + read pool), migrations
-  fuzzy/              subsequence matcher
-  github/             repo list + activity client, memory/SQLite caches
-  markdown/           goldmark + bluemonday, wiki/item links, checklist counts
-  storage/            Silo S3 + local-filesystem fallback
-  scribbles/          Scribbles API client, route catalog, polling sync and
-                      job-card processor
-  mlflow/             tracking-server client (runs, metrics, params, artifacts)
-  loki/               LogQL range-query client for the logs page
-  prometheus/         instant-query client for the cluster page
-  notify/             ntfy publish/subscribe and Telegram, stored settings
-  store/              all SQLite queries (items, docs, jobs, runs, workers,
-                      projects, notifications, settings)
-  web/                routes, handlers, JSON API, export, themes, templates
-    templates/        layout, partials, pages
-    static/           app.css, app.js, embedded htmx + Sortable, icon,
-                      muscovy.png and the bundled JetBrains Nerd Font files
-migrations/           numbered .sql files, applied at startup (002_ai.sql adds
-                      job links, groups, snapshots, models, workers, sync state;
-                      003_ai_groups.sql adds group cards and job configs;
-                      004_notifications.sql adds the message inbox;
-                      005_project_branding.sql adds project presentation)
-litestream.yml        SQLite → Silo replication
-docker-compose.yml    board + minio + minio-init + litestream
-Dockerfile            multi-stage static build
-                      (compose also joins the external `monitoring` network for
-                      Prometheus scraping; remove it when that stack is absent)
+    auth/               Sessions, CSRF, bcrypt and bearer tokens
+    config/             Environment configuration
+    db/                 SQLite initialization and migrations
+    fuzzy/              Subsequence matcher
+    github/              GitHub API client and caching
+    markdown/            Markdown rendering and linking
+    storage/             Silo S3 and local storage
+    scribbles/            Scribbles API client and synchronization
+    mlflow/               MLflow tracking client
+    loki/                 Loki LogQL client
+    prometheus/           Prometheus query client
+    notify/               ntfy and Telegram integrations
+    store/                SQLite queries
+    web/                  HTTP handlers and application UI
+
+scribbles-intelligence/
+    cmd/intelligence/
+    internal/
+        collector/        Infrastructure data collection
+        analyzer/         Deterministic statistics
+        reporter/         Structured reports
+        llm/              llama-swap narration
+        telegram/         Report delivery
+        scheduler/        Reporting schedules
+        dashboard/        Training dashboard
+        state/            SQLite report claims
+
+migrations/
+    Numbered SQLite migrations
+
+litestream.yml
+docker-compose.yml
+Dockerfile
 ```
 
-## Limitations / non-goals
+---
 
-Multi-user accounts, permissions, real-time collaboration, two-way GitHub sync,
-custom fields and sprints are intentionally out of scope. Notifications are
-ntfy and Telegram. The GitHub integration is read-only, and the board never
-writes scheduler job state on its own: job cards change only from API polling
-or an explicit API action. Checkpoints, datasets, energy monitoring and the
-dead-letter view have no API to read from, so they are not built.
+## Limitations and non-goals
+
+The project deliberately avoids implementing features without reliable source data or API support.
+
+Currently not implemented:
+
+- Multi-user accounts and permissions.
+- Real-time collaborative editing.
+- Two-way GitHub synchronization.
+- Custom fields and sprints.
+- Checkpoint browser.
+- Dataset registry.
+- Energy consumption per training run.
+- Worker benchmark history.
+- Calendar integration.
+- Dead-letter queue interface.
+
+The Kubernetes controller is observed through job status rather than driven directly by the board.
+
+ntfy subscriptions use polling rather than a persistent streaming connection.
+
+The board does not independently modify scheduler-owned job state. Job updates come from Scribbles synchronization or explicit API actions.
+
+---
+
+**Scribbles Board — Part of Scribble Cloud.**
+
+An operational interface for managing experiments, observing workers and understanding the infrastructure behind AI training.
