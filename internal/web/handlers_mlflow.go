@@ -120,18 +120,27 @@ func niceTicks(min, max float64, count int) []float64 {
 	return ticks
 }
 
+// MLflowOverlayRun is one comparison run shown in the overlay legend.
+type MLflowOverlayRun struct {
+	ID    string
+	Label string
+}
+
 // MLflowView is the experiments page payload.
 type MLflowView struct {
-	BaseURL      string
-	Experiments  []mlflow.Experiment
-	ExperimentID string
-	Runs         []mlflow.Run
-	Run          *mlflow.Run
-	Artifacts    []MLflowArtifact
-	RunURL       string
-	Error        string
-	JobID        string
-	Charts       []MLflowChart
+	BaseURL       string
+	Experiments   []mlflow.Experiment
+	ExperimentID  string
+	Runs          []mlflow.Run
+	Run           *mlflow.Run
+	Artifacts     []MLflowArtifact
+	RunURL        string
+	Error         string
+	JobID         string
+	Charts        []MLflowChart
+	OverlayParam  string
+	OverlayRuns   []MLflowOverlayRun
+	OverlayCharts []MLflowChart
 }
 
 // defaultMLflowExperiment selects Scribbles when available.
@@ -157,17 +166,36 @@ func defaultMLflowExperiment(experiments []mlflow.Experiment) string {
 	return ""
 }
 
-// buildMLflowChart converts metric histories into SVG polyline coordinates.
+// chartSeriesInput is one named metric history to plot.
+type chartSeriesInput struct {
+	Name    string
+	Metrics []mlflow.Metric
+}
+
+// buildMLflowChart converts one run's metric histories into chart series.
 func buildMLflowChart(
 	title string,
 	histories map[string][]mlflow.Metric,
 	keys []string,
 ) MLflowChart {
+	inputs := make([]chartSeriesInput, 0, len(keys))
+	for _, key := range keys {
+		if len(histories[key]) > 0 {
+			inputs = append(inputs, chartSeriesInput{Name: key, Metrics: histories[key]})
+		}
+	}
+	return buildChart(title, inputs)
+}
+
+// buildChart lays out a chart from an arbitrary list of named series. The
+// overlay view passes one series per run and metric, so the single-run and
+// comparison charts share the same axes, grid and tooltip code.
+func buildChart(title string, inputs []chartSeriesInput) MLflowChart {
 	chart := MLflowChart{Title: title}
 
 	var all []mlflow.Metric
-	for _, key := range keys {
-		all = append(all, histories[key]...)
+	for _, input := range inputs {
+		all = append(all, input.Metrics...)
 	}
 
 	if len(all) == 0 {
@@ -236,22 +264,17 @@ func buildMLflowChart(
 		})
 	}
 
-	for index, key := range keys {
-		metrics := histories[key]
-		if len(metrics) == 0 {
-			continue
-		}
-
+	for index, input := range inputs {
 		var points []string
-		series := MLflowChartSeries{Name: key, Index: index}
-		for _, metric := range metrics {
+		series := MLflowChartSeries{Name: input.Name, Index: index}
+		for _, metric := range input.Metrics {
 			x := chartLeft + float64(metric.Step-minStep)/stepRange*(chartRight-chartLeft)
 			y := chartBottom - (metric.Value-yMin)/valueRange*(chartBottom-chartTop)
 			points = append(points, fmt.Sprintf("%.1f,%.1f", x, y))
-			if len(metrics) <= 120 {
+			if len(input.Metrics) <= 120 {
 				series.Dots = append(series.Dots, MLflowChartPoint{
 					X: x, Y: y, Step: metric.Step, Value: metric.Value,
-					Label: key + " · step " + strconv.FormatInt(metric.Step, 10) +
+					Label: input.Name + " · step " + strconv.FormatInt(metric.Step, 10) +
 						" · " + formatMetricValue(metric.Value),
 				})
 			}
@@ -261,6 +284,66 @@ func buildMLflowChart(
 	}
 
 	return chart
+}
+
+// overlayRun is one run taking part in a comparison chart.
+type overlayRun struct {
+	ID        string
+	Label     string
+	Histories map[string][]mlflow.Metric
+}
+
+// buildOverlayChart plots the same metric from several runs. The base run
+// keeps the plain metric name; comparison runs are prefixed with their label
+// so the legend stays readable.
+func buildOverlayChart(title string, keys []string, runs []overlayRun) MLflowChart {
+	var inputs []chartSeriesInput
+	for index, run := range runs {
+		for _, key := range keys {
+			if len(run.Histories[key]) == 0 {
+				continue
+			}
+			name := key
+			if index > 0 && run.Label != "" {
+				name = run.Label + " · " + key
+			}
+			inputs = append(inputs, chartSeriesInput{Name: name, Metrics: run.Histories[key]})
+		}
+	}
+	return buildChart(title, inputs)
+}
+
+// overlayRunLabel keeps legend entries short for long run ids.
+func overlayRunLabel(run mlflow.Run) string {
+	if name := strings.TrimSpace(run.Name); name != "" {
+		return name
+	}
+	if len(run.ID) > 8 {
+		return run.ID[len(run.ID)-8:]
+	}
+	return run.ID
+}
+
+// parseOverlayRuns normalises the comma separated comparison list, dropping
+// the selected run, duplicates and anything past the cap.
+func parseOverlayRuns(raw, base string, max int) []string {
+	seen := map[string]bool{}
+	if base != "" {
+		seen[base] = true
+	}
+	var out []string
+	for _, part := range strings.Split(raw, ",") {
+		id := strings.TrimSpace(part)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+		if len(out) >= max {
+			break
+		}
+	}
+	return out
 }
 
 // handleMLflow lists recent runs or shows one run with metrics, parameters
@@ -338,12 +421,8 @@ func (s *Server) handleMLflow(w http.ResponseWriter, r *http.Request) {
 			// Load histories for the metrics used by the charts.
 			histories := make(map[string][]mlflow.Metric)
 
-			for _, key := range []string{
-				"loss",
-				"loss_test",
-				"accuracy",
-				"accuracy_test",
-			} {
+			chartKeys := []string{"loss", "loss_test", "accuracy", "accuracy_test"}
+			for _, key := range chartKeys {
 				if _, exists := run.MetricValue(key); !exists {
 					continue
 				}
@@ -373,6 +452,46 @@ func (s *Server) handleMLflow(w http.ResponseWriter, r *http.Request) {
 					histories,
 					[]string{"accuracy", "accuracy_test"},
 				),
+			}
+
+			// Optional overlay: plot the same metrics from other runs so
+			// execution paths can be compared inside one chart.
+			overlayIDs := parseOverlayRuns(q.Get("overlay"), runID, 3)
+			view.OverlayParam = strings.Join(overlayIDs, ", ")
+			if len(overlayIDs) > 0 {
+				runs := []overlayRun{{
+					ID: runID, Label: overlayRunLabel(run), Histories: histories,
+				}}
+				for _, overlayID := range overlayIDs {
+					other, err := client.GetRun(r.Context(), overlayID)
+					if err != nil {
+						view.Error = "Could not load comparison run " + overlayID + ": " + err.Error()
+						continue
+					}
+					otherHistories := map[string][]mlflow.Metric{}
+					for _, key := range chartKeys {
+						if _, exists := other.MetricValue(key); !exists {
+							continue
+						}
+						history, err := client.GetMetricHistory(r.Context(), overlayID, key)
+						if err != nil {
+							continue
+						}
+						otherHistories[key] = history
+					}
+					runs = append(runs, overlayRun{
+						ID: overlayID, Label: overlayRunLabel(other), Histories: otherHistories,
+					})
+					view.OverlayRuns = append(view.OverlayRuns, MLflowOverlayRun{
+						ID: overlayID, Label: overlayRunLabel(other),
+					})
+				}
+				if len(runs) > 1 {
+					view.OverlayCharts = []MLflowChart{
+						buildOverlayChart("Loss comparison", []string{"loss", "loss_test"}, runs),
+						buildOverlayChart("Accuracy comparison", []string{"accuracy", "accuracy_test"}, runs),
+					}
+				}
 			}
 
 			view.RunURL = client.RunURL(runID)

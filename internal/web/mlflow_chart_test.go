@@ -116,3 +116,67 @@ func TestMLflowChartRendersAxesAndDots(t *testing.T) {
 		t.Fatal("template sanitised an SVG attribute")
 	}
 }
+
+func TestParseOverlayRuns(t *testing.T) {
+	got := parseOverlayRuns(" run-a, run-b ,run-a, ,run-c,run-d", "base", 3)
+	if strings.Join(got, ",") != "run-a,run-b,run-c" {
+		t.Fatalf("overlay ids = %v", got)
+	}
+	if got := parseOverlayRuns("base,other", "base", 3); len(got) != 1 || got[0] != "other" {
+		t.Fatalf("base should be dropped: %v", got)
+	}
+	if got := parseOverlayRuns("", "base", 3); len(got) != 0 {
+		t.Fatalf("empty overlay = %v", got)
+	}
+}
+
+func TestBuildOverlayChartPlotsEachRun(t *testing.T) {
+	mk := func(base float64) map[string][]mlflow.Metric {
+		var out []mlflow.Metric
+		for step := int64(0); step <= 4; step++ {
+			out = append(out, mlflow.Metric{Step: step, Value: base - float64(step)*0.1})
+		}
+		return map[string][]mlflow.Metric{"loss": out}
+	}
+	runs := []overlayRun{
+		{ID: "base", Label: "base", Histories: mk(2.0)},
+		{ID: "run-b", Label: "gtx 1650", Histories: mk(1.6)},
+	}
+	chart := buildOverlayChart("Loss comparison", []string{"loss", "accuracy"}, runs)
+	if len(chart.Series) != 2 {
+		t.Fatalf("series = %+v", chart.Series)
+	}
+	if chart.Series[0].Name != "loss" || chart.Series[1].Name != "gtx 1650 · loss" {
+		t.Fatalf("series names = %q, %q", chart.Series[0].Name, chart.Series[1].Name)
+	}
+	if chart.Series[1].Dots[0].Label != "gtx 1650 · loss · step 0 · 1.60" {
+		t.Fatalf("overlay tooltip = %q", chart.Series[1].Dots[0].Label)
+	}
+	// Both runs share the axes, so equal steps must line up vertically.
+	if chart.Series[0].Dots[0].X != chart.Series[1].Dots[0].X {
+		t.Fatalf("steps are not aligned: %+v %+v", chart.Series[0].Dots[0], chart.Series[1].Dots[0])
+	}
+}
+
+func TestOverlayChartRendersLegendAndPaletteClass(t *testing.T) {
+	s, err := New(config.Config{DBPath: t.TempDir() + "/board.db", DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	var series []chartSeriesInput
+	series = append(series, chartSeriesInput{Name: "loss", Metrics: []mlflow.Metric{{Step: 0, Value: 2}, {Step: 1, Value: 1}}})
+	series = append(series, chartSeriesInput{Name: "gtx · loss", Metrics: []mlflow.Metric{{Step: 0, Value: 2.1}, {Step: 1, Value: 1.1}}})
+	chart := buildChart("Loss comparison", series)
+	var buf bytes.Buffer
+	if err := s.pages["mlflow"].ExecuteTemplate(&buf, "mlflow_chart", chart); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	for _, want := range []string{"Loss comparison", "gtx · loss", "mlflow-series-1", "mlflow-dot-1"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("overlay chart missing %q", want)
+		}
+	}
+}

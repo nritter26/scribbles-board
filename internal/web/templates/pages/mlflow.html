@@ -135,65 +135,45 @@
 
   <div class="mlflow-charts">
     {{range $.Data.Charts}}
-    {{if .Series}}
-    <div class="mlflow-chart">
-      <h3>{{.Title}}</h3>
-
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        viewBox="0 0 640 230"
-        width="640"
-        height="230"
-        role="img"
-        aria-label="{{.Title}} history"
-        class="mlflow-chart-svg">
-
-      {{range .Grid}}
-      <line x1="58" y1="{{.}}" x2="616" y2="{{.}}" class="mlflow-chart-grid"/>
-      {{end}}
-      {{range .XTicks}}
-      <line x1="{{.X}}" y1="18" x2="{{.X}}" y2="190" class="mlflow-chart-grid"/>
-      {{end}}
-
-      <line x1="58" y1="18" x2="58" y2="190" class="mlflow-chart-axis"/>
-      <line x1="58" y1="190" x2="616" y2="190" class="mlflow-chart-axis"/>
-
-      {{range .YTicks}}
-      <text x="{{.X}}" y="{{.Y}}" text-anchor="end" class="mlflow-chart-label">{{.Label}}</text>
-      {{end}}
-      {{range .XTicks}}
-      <text x="{{.X}}" y="{{.Y}}" text-anchor="middle" class="mlflow-chart-label">{{.Label}}</text>
-      {{end}}
-
-      {{range $series := .Series}}
-      <polyline
-        points="{{$series.Points}}"
-        class="mlflow-chart-line mlflow-series-{{$series.Index}}"
-        fill="none"
-        stroke-width="2.5"
-        stroke-linecap="round"
-        stroke-linejoin="round"/>
-      {{range $series.Dots}}
-      <circle cx="{{.X}}" cy="{{.Y}}" r="2.6" class="mlflow-chart-dot mlflow-dot-{{$series.Index}}"><title>{{.Label}}</title></circle>
-      {{end}}
-      {{end}}
-    </svg>
-
-      <div class="mlflow-chart-legend">
-        {{range .Series}}
-        <span>
-          <i class="mlflow-legend-dot mlflow-series-{{.Index}}"></i>
-          {{.Name}}
-        </span>
-        {{end}}
-      </div>
-    </div>
-    {{end}}
+    {{if .Series}}{{template "mlflow_chart" .}}{{end}}
     {{end}}
   </div>
 
   {{if not (or (index $.Data.Charts 0).Series (index $.Data.Charts 1).Series)}}
   <p class="muted">No metric history available for this run.</p>
+  {{end}}
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Overlay runs</h2>
+    <span class="pill">{{len $.Data.OverlayRuns}} comparing</span>
+  </div>
+  <p class="muted">Plot the same metrics from other runs on one chart. Paste up to three MLflow run ids; the current run is always the base line.</p>
+
+  <form method="get" action="/mlflow" class="form-row">
+    <input type="hidden" name="experiment" value="{{$.Data.ExperimentID}}">
+    <input type="hidden" name="run" value="{{$.Data.Run.ID}}">
+    <label class="grow">Run ids <input name="overlay" value="{{$.Data.OverlayParam}}" placeholder="run-a, run-b, run-c" autocomplete="off"></label>
+    <div><button class="btn small primary" type="submit">Overlay runs</button></div>
+  </form>
+
+  {{if $.Data.OverlayRuns}}
+  <div class="overlay-runs">
+    {{range $.Data.OverlayRuns}}
+    <span class="meta-chip"><span class="muted">{{.Label}}</span> {{.ID}}</span>
+    {{end}}
+  </div>
+  {{end}}
+
+  {{if $.Data.OverlayCharts}}
+  <div class="mlflow-charts overlay-charts">
+    {{range $.Data.OverlayCharts}}
+    {{if .Series}}{{template "mlflow_chart" .}}{{end}}
+    {{end}}
+  </div>
+  {{else}}
+  <p class="muted small">No comparison runs selected yet.</p>
   {{end}}
 </section>
 
@@ -276,4 +256,59 @@
 
 {{end}}
 {{end}}
+{{end}}
+
+{{define "mlflow_chart"}}
+<div class="mlflow-chart">
+  <h3>{{.Title}}</h3>
+
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 640 230"
+    width="640"
+    height="230"
+    role="img"
+    aria-label="{{.Title}} history"
+    class="mlflow-chart-svg">
+
+  {{range .Grid}}
+  <line x1="58" y1="{{.}}" x2="616" y2="{{.}}" class="mlflow-chart-grid"/>
+  {{end}}
+  {{range .XTicks}}
+  <line x1="{{.X}}" y1="18" x2="{{.X}}" y2="190" class="mlflow-chart-grid"/>
+  {{end}}
+
+  <line x1="58" y1="18" x2="58" y2="190" class="mlflow-chart-axis"/>
+  <line x1="58" y1="190" x2="616" y2="190" class="mlflow-chart-axis"/>
+
+  {{range .YTicks}}
+  <text x="{{.X}}" y="{{.Y}}" text-anchor="end" class="mlflow-chart-label">{{.Label}}</text>
+  {{end}}
+  {{range .XTicks}}
+  <text x="{{.X}}" y="{{.Y}}" text-anchor="middle" class="mlflow-chart-label">{{.Label}}</text>
+  {{end}}
+
+  {{range $series := .Series}}
+  <polyline
+    points="{{$series.Points}}"
+    class="mlflow-chart-line mlflow-series-{{$series.Index}}"
+    fill="none"
+    stroke-width="2.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"/>
+  {{range $series.Dots}}
+  <circle cx="{{.X}}" cy="{{.Y}}" r="2.6" class="mlflow-chart-dot mlflow-dot-{{$series.Index}}"><title>{{.Label}}</title></circle>
+  {{end}}
+  {{end}}
+</svg>
+
+  <div class="mlflow-chart-legend">
+    {{range .Series}}
+    <span>
+      <i class="mlflow-legend-dot mlflow-series-{{.Index}}"></i>
+      {{.Name}}
+    </span>
+    {{end}}
+  </div>
+</div>
 {{end}}

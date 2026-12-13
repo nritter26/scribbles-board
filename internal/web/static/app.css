@@ -1386,3 +1386,30 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(3px); 
 
 .mlflow-dot-0 { fill: var(--accent); }
 .mlflow-dot-1 { fill: #60a5fa; }
+
+/* MLflow overlay comparison */
+.mlflow-series-2 { stroke: #34d399; }
+.mlflow-series-3 { stroke: #fbbf24; }
+.mlflow-series-4 { stroke: #a78bfa; }
+.mlflow-series-5 { stroke: #f472b6; }
+
+.mlflow-dot-2 { fill: #34d399; }
+.mlflow-dot-3 { fill: #fbbf24; }
+.mlflow-dot-4 { fill: #a78bfa; }
+.mlflow-dot-5 { fill: #f472b6; }
+
+.mlflow-legend-dot.mlflow-series-2 { background: #34d399; }
+.mlflow-legend-dot.mlflow-series-3 { background: #fbbf24; }
+.mlflow-legend-dot.mlflow-series-4 { background: #a78bfa; }
+.mlflow-legend-dot.mlflow-series-5 { background: #f472b6; }
+
+.overlay-runs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.4rem 0 0.8rem;
+}
+
+.overlay-charts {
+  margin-top: 0.8rem;
+}
