@@ -1199,3 +1199,64 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(3px); 
   background: #f8717110;
   margin-bottom: 1rem;
 }
+
+/* Unified job timeline */
+.job-timeline {
+  margin: 0.8rem 0;
+  border-top: 1px solid var(--border);
+  padding-top: 0.6rem;
+}
+
+.job-timeline summary {
+  cursor: pointer;
+  font-size: 0.8rem;
+  color: var(--muted);
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.timeline {
+  list-style: none;
+  margin: 0.7rem 0 0;
+  padding: 0 0 0 0.9rem;
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.timeline-item {
+  position: relative;
+  display: flex;
+  gap: 0.5rem;
+}
+
+.timeline-dot {
+  position: absolute;
+  left: -1.2rem;
+  top: 0.35rem;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.timeline-item.good .timeline-dot { background: #34d399; }
+.timeline-item.bad .timeline-dot { background: #f87171; }
+
+.timeline-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  font-size: 0.8rem;
+}
+
+.timeline-label { font-weight: 600; }
+
+.timeline-detail {
+  color: var(--muted);
+  word-break: break-word;
+}
+
+.timeline-item.bad .timeline-detail { color: #f87171; }

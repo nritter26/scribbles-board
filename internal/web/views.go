@@ -191,21 +191,30 @@ type BacklinkView struct {
 
 // ItemPageView is the item detail payload.
 type ItemPageView struct {
-	Item      ItemView
-	JobLinks  scribbles.Links
-	AIEnabled bool
-	Group     *store.Group
-	GroupDoc  *store.Doc
-	Docs      []store.Doc
-	States    []store.State
-	Labels    []store.Label
-	Comments  []CommentView
-	Backlinks []BacklinkView
-	Children  []ItemView
-	Parent    *ItemView
-	Project   *store.Project
-	ReturnTo  string
-	AllItems  []ItemView
+	Item        ItemView
+	JobTimeline []TimelineEntry
+	JobLinks    scribbles.Links
+	AIEnabled   bool
+	Group       *store.Group
+	GroupDoc    *store.Doc
+	Docs        []store.Doc
+	States      []store.State
+	Labels      []store.Label
+	Comments    []CommentView
+	Backlinks   []BacklinkView
+	Children    []ItemView
+	Parent      *ItemView
+	Project     *store.Project
+	ReturnTo    string
+	AllItems    []ItemView
+}
+
+// TimelineEntry is one point in the unified job timeline.
+type TimelineEntry struct {
+	At     string
+	Label  string
+	Detail string
+	Tone   string
 }
 
 // DocView is a doc plus display helpers.

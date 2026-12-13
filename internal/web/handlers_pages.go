@@ -256,9 +256,14 @@ func (s *Server) handleItemPage(w http.ResponseWriter, r *http.Request) {
 			allDocs, _ = s.store.ListDocs(ctx, nil, true)
 		}
 	}
+	var timeline []TimelineEntry
+	if it.Job != nil {
+		events, _ := s.store.ListJobEvents(ctx, it.Job.ScribblesJobID, 40)
+		timeline = buildJobTimeline(*it.Job, it.CreatedAt, events)
+	}
 	s.render(w, r, "item", view.Key, ItemPageView{
 		Item: view, States: states, Labels: labels, Comments: cvs,
-		JobLinks: s.jobPanelData(it), AIEnabled: s.cfg.AI(),
+		JobLinks: s.jobPanelData(it), AIEnabled: s.cfg.AI(), JobTimeline: timeline,
 		Group: group, GroupDoc: groupDoc, Docs: allDocs,
 		Backlinks: s.backlinks(ctx, "item", id), Children: children, Parent: parent,
 		Project: project, ReturnTo: ret, AllItems: parentOptions,

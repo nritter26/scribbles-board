@@ -85,6 +85,23 @@
         {{if .Item.Job.StartedAt}}<dt>Started</dt><dd class="muted small">{{relTime (derefStr .Item.Job.StartedAt)}}</dd>{{end}}
         {{if .Item.Job.FinishedAt}}<dt>Finished</dt><dd class="muted small">{{relTime (derefStr .Item.Job.FinishedAt)}}</dd>{{end}}
       </dl>
+      {{if .JobTimeline}}
+      <details class="job-timeline" open>
+        <summary>Timeline <span class="pill">{{len .JobTimeline}}</span></summary>
+        <ol class="timeline">
+          {{range .JobTimeline}}
+          <li class="timeline-item {{.Tone}}">
+            <span class="timeline-dot" aria-hidden="true"></span>
+            <div class="timeline-body">
+              <span class="timeline-label">{{.Label}}</span>
+              {{if .Detail}}<span class="timeline-detail">{{.Detail}}</span>{{end}}
+              {{if .At}}<span class="timeline-at muted small">{{relTime .At}}</span>{{end}}
+            </div>
+          </li>
+          {{end}}
+        </ol>
+      </details>
+      {{end}}
       <div class="job-links">
         {{if .JobLinks.MLflow}}<a class="btn ghost small" href="{{.JobLinks.MLflow}}" target="_blank" rel="noopener">MLflow run ↗</a>{{end}}
         {{if .JobLinks.Grafana}}<a class="btn ghost small" href="{{.JobLinks.Grafana}}" target="_blank" rel="noopener">Grafana ↗</a>{{end}}

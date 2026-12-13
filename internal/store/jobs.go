@@ -1310,3 +1310,34 @@ func (s *Store) LastNotificationTime(ctx context.Context) (string, error) {
 	}
 	return ts, nil
 }
+
+// JobEvent is one recorded scheduler event for a job card.
+type JobEvent struct {
+	EventID    string `json:"event_id"`
+	Seq        int64  `json:"seq"`
+	Type       string `json:"type"`
+	ReceivedAt string `json:"received_at"`
+}
+
+// ListJobEvents returns the recorded events for one job, oldest first.
+func (s *Store) ListJobEvents(ctx context.Context, jobID int64, limit int) ([]JobEvent, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 40
+	}
+	rows, err := s.R.QueryContext(ctx,
+		`SELECT event_id, seq, type, received_at FROM scribbles_events
+		 WHERE job_id = ? ORDER BY received_at DESC, seq DESC LIMIT ?`, jobID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []JobEvent
+	for rows.Next() {
+		var e JobEvent
+		if err := rows.Scan(&e.EventID, &e.Seq, &e.Type, &e.ReceivedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
