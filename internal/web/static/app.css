@@ -1010,3 +1010,36 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(3px); 
     grid-template-columns: 1fr;
   }
 }
+
+/* Dataset registry */
+.dataset-groups {
+  display: grid;
+  gap: 1rem;
+}
+
+.dataset-group .panel-head {
+  margin-bottom: 0.4rem;
+}
+
+.dataset-meta td {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.meta-chip {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: baseline;
+  margin: 0 0.5rem 0.3rem 0;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  background: var(--surface-2);
+}
+
+.meta-chip .muted {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}

@@ -1,0 +1,100 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div>
+    <div class="crumbs"><a href="/">Projects</a> / <span>AI Platform</span></div>
+    <h1>Datasets</h1>
+    <p class="muted">{{.Total}} versions · {{.TotalLabel}} tracked. Training outputs stay in Models; this registry covers inputs.</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn ghost" href="/models">◇ Models</a>
+    <a class="btn ghost" href="/runs">▤ Runs</a>
+  </div>
+</div>
+
+{{if .Groups}}
+<div class="dataset-groups">
+  {{range .Groups}}
+  <section class="panel dataset-group">
+    <div class="panel-head">
+      <h2>{{.Name}}</h2>
+      <span class="pill">{{len .Versions}} version{{if ne (len .Versions) 1}}s{{end}}</span>
+    </div>
+    <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Version</th><th>Size</th><th>Checksum</th><th>Storage</th><th>Retention</th><th>Experiment</th><th>Registered</th><th></th></tr></thead>
+      <tbody>
+      {{range .Versions}}
+      <tr>
+        <td><span class="key-badge">{{.Version}}</span>{{if .Description}} <span class="muted small">{{.Description}}</span>{{end}}</td>
+        <td>{{.SizeLabel}}</td>
+        <td>{{if .Checksum}}<code class="small" title="{{.Checksum}}">{{slice .Checksum 0 12}}…</code>{{else}}—{{end}}</td>
+        <td>{{if .StorageURI}}<code class="small">{{.StorageURI}}</code>{{else}}—{{end}}</td>
+        <td class="small">{{if .Retention}}{{.Retention}}{{else}}—{{end}}</td>
+        <td class="small">
+          {{if .SourceJobID}}<code>#{{deref .SourceJobID}}</code>{{end}}
+          {{if .MLflowRunID}}<span class="muted">run {{.MLflowRunID}}</span>{{end}}
+          {{if and (not .SourceJobID) (not .MLflowRunID)}}—{{end}}
+        </td>
+        <td class="muted small">{{relTime .CreatedAt}}</td>
+        <td>
+          <form method="post" action="/datasets/{{.ID}}/delete" onsubmit="return confirm('Remove {{.Name}} {{.Version}} from the registry?')">
+            <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+            <button class="btn small ghost danger" type="submit">Remove</button>
+          </form>
+        </td>
+      </tr>
+      {{if .Metadata}}
+      <tr class="dataset-meta">
+        <td colspan="8">
+          {{range $k, $v := .Metadata}}<span class="meta-chip"><span class="muted">{{$k}}</span> {{$v}}</span>{{end}}
+          {{if .SchemaName}}<span class="meta-chip"><span class="muted">schema</span> {{.SchemaName}}</span>{{end}}
+          {{if .Profile}}<span class="meta-chip"><span class="muted">profile</span> {{.Profile}}</span>{{end}}
+        </td>
+      </tr>
+      {{end}}
+      {{end}}
+      </tbody>
+    </table>
+    </div>
+  </section>
+  {{end}}
+</div>
+{{else}}
+<div class="empty-state">
+  <h2>No datasets registered</h2>
+  <p class="muted">Register a dataset version below so jobs can reference its name, version and checksum instead of an arbitrary download.</p>
+</div>
+{{end}}
+
+<details class="panel submit-panel">
+  <summary>Register a dataset version</summary>
+  <form method="post" action="/datasets" class="stack">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <div class="form-row">
+      <label>Name <input name="name" placeholder="MNIST" required autocomplete="off"></label>
+      <label>Version <input name="version" placeholder="v1" autocomplete="off"></label>
+      <label>Size (MB) <input name="size_mb" type="number" min="0" step="0.1" placeholder="11.6" autocomplete="off"></label>
+    </div>
+    <div class="form-row">
+      <label>Storage location <input name="storage_uri" placeholder="s3://datasets/mnist/v1" autocomplete="off"></label>
+      <label>SHA-256 checksum <input name="checksum" placeholder="64 hex characters" autocomplete="off"></label>
+      <label>Retention <input name="retention" placeholder="keep 90 days" autocomplete="off"></label>
+    </div>
+    <div class="form-row">
+      <label>Schema <input name="schema_name" placeholder="images/uint8/28x28" autocomplete="off"></label>
+      <label>Profile <input name="profile" placeholder="60k train · 10k test" autocomplete="off"></label>
+      <label>Source job
+        <select name="source_job_id">
+          <option value="">None</option>
+          {{range .Runs}}<option value="{{.Job.ScribblesJobID}}">#{{.Job.ScribblesJobID}} · {{.Title}}</option>{{end}}
+        </select>
+      </label>
+    </div>
+    <label>Metadata <textarea name="metadata" rows="2" placeholder="rows=60000&#10;classes=10"></textarea></label>
+    <label>Description <input name="description" placeholder="Handwritten digits, original split" autocomplete="off"></label>
+    <div class="dialog-actions"><button class="btn primary small" type="submit">Register version</button></div>
+  </form>
+</details>
+{{end}}
+{{end}}

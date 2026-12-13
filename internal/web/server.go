@@ -325,6 +325,7 @@ func (s *Server) routes() {
 	s.ui("GET /compare", s.handleCompare)
 	s.ui("GET /fleet", s.handleFleet)
 	s.ui("GET /models", s.handleModels)
+	s.ui("GET /datasets", s.handleDatasets)
 	s.ui("GET /operations", s.handleOperations)
 	s.ui("GET /cluster", s.handleCluster)
 	s.ui("GET /gpus", s.handleGPUs)
@@ -387,6 +388,8 @@ func (s *Server) routes() {
 
 	// AI actions.
 	s.ui("POST /models", s.handleModelCreate)
+	s.ui("POST /datasets", s.handleDatasetCreate)
+	s.ui("POST /datasets/{id}/delete", s.handleDatasetDelete)
 	s.ui("POST /jobs/submit", s.handleJobSubmit)
 	s.ui("POST /jobs/sweep", s.handleJobSweep)
 	s.ui("POST /items/{id}/job/cancel", s.handleJobCancel)
@@ -426,6 +429,8 @@ func (s *Server) routes() {
 	s.api("GET /api/v1/runs", s.apiRuns)
 	s.api("GET /api/v1/workers", s.apiWorkers)
 	s.api("GET /api/v1/models", s.apiModels)
+	s.api("GET /api/v1/datasets", s.apiDatasets)
+	s.api("POST /api/v1/datasets", s.apiDatasets)
 	s.api("GET /api/v1/sync", s.apiSync)
 	s.api("GET /api/v1/labels", s.apiLabels)
 	s.api("POST /api/v1/labels", s.apiLabels)

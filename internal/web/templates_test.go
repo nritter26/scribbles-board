@@ -49,6 +49,18 @@ func TestInfrastructurePagesRender(t *testing.T) {
 		}}}},
 		{"gpus", GPUSView{Devices: []GPUDevice{{Name: "GTX 1650 SUPER", UUID: "GPU-1", Arch: "Turing", Node: "mallard-server", Util: gauge, VRAM: gauge, Temp: gauge, Spark: "0,26 100,2"}}, Profiles: gpuProfiles()}},
 		{"efficiency", EfficiencyView{Nodes: []NodeEfficiency{{Name: "mallard-server", CPU: gauge, RAM: gauge, GPU: gauge}}}},
+		{"datasets", DatasetsView{
+			Total: 2, TotalLabel: "23.2 MB",
+			Groups: []store.DatasetGroup{{
+				Name: "MNIST",
+				Versions: []store.Dataset{{
+					ID: 1, Name: "MNIST", Version: "v1", SizeBytes: 12 * 1024 * 1024,
+					Checksum:   "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+					StorageURI: "s3://datasets/mnist/v1", Retention: "keep 90 days",
+					Metadata: map[string]string{"classes": "10"}, CreatedAt: "2026-12-13T00:00:00Z",
+				}},
+			}},
+		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.page, func(t *testing.T) {
