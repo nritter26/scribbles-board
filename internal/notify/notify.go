@@ -33,16 +33,21 @@ const (
 )
 
 // DefaultEventKinds are the notification kinds the board can send.
-var DefaultEventKinds = []string{"job.succeeded", "job.failed", "job.group", "worker.offline", "job.queued", "reminder"}
+var DefaultEventKinds = []string{"job.succeeded", "job.failed", "job.group", "worker.offline", "job.queued", "reminder",
+	"gpu.temperature", "node.notready", "battery.low", "artifact.failed"}
 
 // EventLabels maps a kind to a readable label for the settings UI.
 var EventLabels = map[string]string{
-	"job.succeeded":  "Training finished",
-	"job.failed":     "Training failed",
-	"job.group":      "Sweep group finished",
-	"worker.offline": "Worker offline",
-	"job.queued":     "Job stuck queued",
-	"reminder":       "Due-date reminders",
+	"job.succeeded":   "Training finished",
+	"job.failed":      "Training failed",
+	"job.group":       "Sweep group finished",
+	"worker.offline":  "Worker offline",
+	"job.queued":      "Job stuck queued",
+	"reminder":        "Due-date reminders",
+	"gpu.temperature": "GPU temperature over threshold",
+	"node.notready":   "Kubernetes node NotReady",
+	"battery.low":     "Edge battery below threshold",
+	"artifact.failed": "Artifact upload failed",
 }
 
 const (

@@ -28,6 +28,7 @@ type JobInfo struct {
 	Seed           string  `json:"seed"`
 	Config         string  `json:"config"`
 	Priority       int     `json:"priority"`
+	LastError      string  `json:"last_error"`
 	StartedAt      *string `json:"started_at"`
 	FinishedAt     *string `json:"finished_at"`
 	LastSeq        int64   `json:"last_seq"`
@@ -92,11 +93,11 @@ type SyncState struct {
 
 const jobLinkCols = `item_id, scribbles_job_id, COALESCE(group_id,''), job_type, COALESCE(worker_id,''),
 	COALESCE(accelerator,''), attempts, last_status, retry_scheduled, COALESCE(mlflow_run_id,''),
-	COALESCE(git_commit,''), COALESCE(seed,''), COALESCE(config,'{}'), started_at, finished_at, last_seq, updated_at, priority`
+	COALESCE(git_commit,''), COALESCE(seed,''), COALESCE(config,'{}'), started_at, finished_at, last_seq, updated_at, priority, COALESCE(last_error,'')`
 
 const jobInsertCols = `item_id, scribbles_job_id, group_id, job_type, worker_id, accelerator,
 	attempts, last_status, retry_scheduled, mlflow_run_id, git_commit, seed, config, started_at,
-	finished_at, last_seq, updated_at, priority`
+	finished_at, last_seq, updated_at, priority, last_error`
 
 func scanJobInfo(sc rowScanner) (JobInfo, error) {
 	var j JobInfo
@@ -104,7 +105,7 @@ func scanJobInfo(sc rowScanner) (JobInfo, error) {
 	var retry int
 	err := sc.Scan(&j.ItemID, &j.ScribblesJobID, &j.GroupID, &j.JobType, &j.WorkerID,
 		&j.Accelerator, &j.Attempts, &j.LastStatus, &retry, &j.MLFlowRunID,
-		&j.GitCommit, &j.Seed, &j.Config, &started, &finished, &j.LastSeq, &j.UpdatedAt, &j.Priority)
+		&j.GitCommit, &j.Seed, &j.Config, &started, &finished, &j.LastSeq, &j.UpdatedAt, &j.Priority, &j.LastError)
 	j.RetryScheduled = retry != 0
 	if started.Valid && started.String != "" {
 		j.StartedAt = &started.String
@@ -183,6 +184,7 @@ type JobCardInput struct {
 	GitCommit      string
 	Seed           string
 	Config         string
+	Error          string
 	ParentID       *int64
 	StartedAt      *string
 	FinishedAt     *string
@@ -236,7 +238,7 @@ func (s *Store) UpsertJobCard(ctx context.Context, in JobCardInput) (Item, error
 		}
 		if _, err := s.W.ExecContext(ctx,
 			`INSERT INTO job_links(`+jobInsertCols+`)
-			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)`,
+			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,'')`,
 			it.ID, in.ScribblesJobID, in.GroupID, in.JobType, in.WorkerID,
 			in.Accelerator, maxInt(in.Attempts, 1), in.LastStatus, boolInt(in.RetryScheduled),
 			in.MLFlowRunID, in.GitCommit, in.Seed, configOr(in.Config), in.StartedAt, in.FinishedAt, in.LastSeq, now); err != nil {

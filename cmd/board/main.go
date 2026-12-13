@@ -89,6 +89,7 @@ func runServer() {
 	srv.StartReminders(ctx)
 	srv.StartAI(ctx)
 	srv.StartNtfySubscriber(ctx)
+	srv.StartInfraAlerts(ctx)
 
 	httpSrv := &http.Server{
 		Addr:              cfg.Addr,

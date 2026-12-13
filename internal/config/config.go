@@ -82,6 +82,11 @@ type Config struct {
 	PowerNodes     []string
 	PowerProtected []string
 
+	// Infrastructure alert thresholds. The alert loop only reports a crossing
+	// once, so a hot GPU or a low battery does not spam the channels.
+	GPUTempAlertC       float64
+	BatteryAlertPercent float64
+
 	// Prometheus powers the minimal cluster dashboard. The queries are the
 	// checks taken from cluster-dashboard.md; when the endpoint is unreachable
 	// the page reports that instead of failing.
@@ -128,6 +133,8 @@ func Load() Config {
 		AlertWorkerOfflineMin: envInt("ALERT_WORKER_OFFLINE_MINUTES", 10),
 		AlertQueuedMin:        envInt("ALERT_QUEUED_MINUTES", 15),
 		PrometheusURL:         externalURL("BOARD_PROMETHEUS_URL", "http://192.168.1.121:9090"),
+		GPUTempAlertC:         envFloat("BOARD_GPU_TEMP_ALERT_C", 85),
+		BatteryAlertPercent:   envFloat("BOARD_BATTERY_ALERT_PERCENT", 20),
 		PowerURL:              strings.TrimRight(strings.TrimSpace(os.Getenv("BOARD_POWER_URL")), "/"),
 		PowerToken:            os.Getenv("BOARD_POWER_TOKEN"),
 		PowerNodes:            envList("BOARD_POWER_NODES", "mallardhub,mallard-server2,mallard-server3,mallard-i7-mpc"),
@@ -202,6 +209,15 @@ func (c Config) UseS3() bool {
 
 // AuthEnabled reports whether web login is configured.
 func (c Config) AuthEnabled() bool { return strings.TrimSpace(c.PasswordHash) != "" }
+
+// envFloat reads a float setting with a default.
+func envFloat(key string, def float64) float64 {
+	v, err := strconv.ParseFloat(strings.TrimSpace(os.Getenv(key)), 64)
+	if err != nil || v <= 0 {
+		return def
+	}
+	return v
+}
 
 // envList reads a comma separated list, dropping blanks.
 func envList(key, def string) []string {

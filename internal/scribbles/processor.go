@@ -354,6 +354,7 @@ func (p *Processor) Apply(ctx context.Context, ev Event) error {
 		GitCommit:      job.GitCommit,
 		Seed:           job.Seed,
 		Config:         jobConfigJSON(job),
+		Error:          job.Error,
 		ParentID:       parentID,
 		StartedAt:      stringPtr(job.StartedAt),
 		FinishedAt:     stringPtr(job.FinishedAt),
