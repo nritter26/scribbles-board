@@ -49,6 +49,8 @@ func TestInfrastructurePagesRender(t *testing.T) {
 		}}}},
 		{"gpus", GPUSView{Devices: []GPUDevice{{Name: "GTX 1650 SUPER", UUID: "GPU-1", Arch: "Turing", Node: "mallard-server", Util: gauge, VRAM: gauge, Temp: gauge, Spark: "0,26 100,2"}}, Profiles: gpuProfiles()}},
 		{"efficiency", EfficiencyView{Nodes: []NodeEfficiency{{Name: "mallard-server", CPU: gauge, RAM: gauge, GPU: gauge}}}},
+		{"workspace", WorkspaceView{Projects: []store.Project{{Key: "ML", Name: "Scribbles AI"}}, Presets: workspacePresets(),
+			Configs: []WorkspaceConfig{{Run: store.JobRow{Key: "ML-1", Title: "MNIST", URL: "/items/1", Job: store.JobInfo{ScribblesJobID: 1, LastStatus: "SUCCEEDED"}}, Config: "{}"}}}},
 		{"power", PowerView{Configured: true, Nodes: []PowerNode{{Name: "mallardhub", Power: "on", Reachable: true, Protected: true}, {Name: "mallard-server2", Power: "off", ActiveJobs: 2}}}},
 		{"templates", TemplatesView{Templates: []store.JobTemplate{{Name: "MNIST CUDA", Config: `{"type":"mnist_mlp"}`, Priority: 2, Target: "worker", Requirements: `{"accelerator":"cuda"}`, UpdatedAt: "2026-12-13T00:00:00Z"}}}},
 		{"models", ModelsView{Models: []store.Model{{ID: 1, Name: "mnist-mlp", Version: "2", Status: "production",

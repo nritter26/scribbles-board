@@ -329,6 +329,7 @@ func (s *Server) routes() {
 	s.ui("GET /datasets", s.handleDatasets)
 	s.ui("GET /operations", s.handleOperations)
 	s.ui("GET /templates", s.handleTemplates)
+	s.ui("GET /workspace", s.handleWorkspace)
 	s.ui("GET /cluster", s.handleCluster)
 	s.ui("GET /gpus", s.handleGPUs)
 	s.ui("GET /power", s.handlePower)

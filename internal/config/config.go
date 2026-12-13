@@ -24,6 +24,10 @@ type Config struct {
 
 	GitHubToken string
 
+	// Developer workspace links. Jupyter is an external environment, not an
+	// IDE embedded in the Board, so it is a plain configurable link.
+	JupyterURL string
+
 	// External shortcuts shown in the sidebar. They are ordinary links, not
 	// integrations, so they only need to be valid http(s) URLs.
 	HubURL       string
@@ -108,6 +112,7 @@ func Load() Config {
 		S3AccessKey:  firstNonEmpty(os.Getenv("S3_ACCESS_KEY"), os.Getenv("MINIO_ROOT_USER")),
 		S3SecretKey:  firstNonEmpty(os.Getenv("S3_SECRET_KEY"), os.Getenv("MINIO_ROOT_PASSWORD")),
 		GitHubToken:  os.Getenv("GITHUB_TOKEN"),
+		JupyterURL:   externalURL("BOARD_JUPYTER_URL", ""),
 		HubURL:       externalURL("BOARD_HUB_URL", "http://192.168.1.121:9088/hub"),
 		ScribblesURL: externalURL("BOARD_SCRIBBLES_URL", "http://192.168.1.121:8181/main"),
 		// The hosted ntfy instance is prefilled so the channel only needs a

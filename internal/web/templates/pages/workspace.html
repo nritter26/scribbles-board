@@ -1,0 +1,103 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div>
+    <div class="crumbs"><a href="/">Projects</a> / <span>Developer workspace</span></div>
+    <h1>Workspace</h1>
+    <p class="muted">Inspect projects and job configurations, compare results, run a benchmark, or open the external Jupyter environment.</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn ghost" href="/compare">⇄ Compare</a>
+    <a class="btn ghost" href="/logs">☰ Logs</a>
+    {{if .Jupyter}}<a class="btn primary" href="{{.Jupyter}}" target="_blank" rel="noopener">Open Jupyter ↗</a>{{end}}
+  </div>
+</div>
+
+<div class="workspace-grid">
+  <section class="panel">
+    <div class="panel-head"><h2>Projects</h2><span class="pill">{{len .Projects}}</span></div>
+    {{if .Projects}}
+    <ul class="plain-list">
+      {{range .Projects}}
+      <li>
+        <a href="/projects/{{.Key}}">{{.Name}}</a>
+        <span class="muted small">{{.Key}}{{if .Description}} · {{.Description}}{{end}}</span>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}<p class="muted">No projects yet.</p>{{end}}
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Artifacts</h2><span class="pill">{{len .Models}}</span></div>
+    {{if .Models}}
+    <ul class="plain-list">
+      {{range .Models}}
+      <li>
+        <a href="/models">{{.Name}} {{.Version}}</a>
+        <span class="muted small">{{if .ArtifactURI}}{{.ArtifactURI}}{{else}}no artifact URI{{end}} · {{.Status}}</span>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}<p class="muted">No model artifacts registered.</p>{{end}}
+    <p class="muted small">{{len .Datasets}} dataset versions in the registry.</p>
+  </section>
+</div>
+
+<section class="panel">
+  <div class="panel-head"><h2>Run a benchmark</h2></div>
+  <p class="muted">Predefined workloads use the scheduler's pull-worker or Kubernetes path. Saved templates are available on the Templates page.</p>
+  <div class="preset-grid">
+    {{range .Presets}}
+    <form method="post" action="/jobs/submit" class="preset-card">
+      <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+      <input type="hidden" name="template" value="{{.Type}}">
+      <input type="hidden" name="target" value="{{.Target}}">
+      <input type="hidden" name="title" value="{{.Name}} from workspace">
+      <input type="hidden" name="config" value="{{.Config}}">
+      <strong>{{.Name}}</strong>
+      <span class="muted small">{{.Description}}</span>
+      <span class="muted small">execution: {{.Target}}</span>
+      <button class="btn small primary" type="submit">▶ Run</button>
+    </form>
+    {{end}}
+  </div>
+  {{if .Templates}}
+  <div class="preset-grid">
+    {{range .Templates}}
+    <form method="post" action="/templates/{{.Name}}/run" class="preset-card">
+      <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+      <strong>{{.Name}}</strong>
+      <span class="muted small">saved template · priority {{.PriorityLabel}}</span>
+      <button class="btn small ghost" type="submit">▶ Run template</button>
+    </form>
+    {{end}}
+  </div>
+  {{end}}
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>Recent configurations</h2><span class="pill">{{len .Configs}}</span></div>
+  {{if .Configs}}
+  <div class="config-list">
+    {{range .Configs}}
+    <details class="config-item">
+      <summary>
+        <a href="{{.Run.URL}}">{{.Run.Key}}</a>
+        <span class="muted small">{{.Run.Title}} · {{.Run.Job.LastStatus}}</span>
+        {{if .Run.Job.LastError}}<span class="pill danger">error</span>{{end}}
+      </summary>
+      <pre class="template-config">{{.Config}}</pre>
+      {{if .Run.Job.LastError}}<p class="small" style="color:#f87171">{{.Run.Job.LastError}}</p>{{end}}
+      <div class="row-actions">
+        <a class="btn small ghost" href="/logs?job={{.Run.Job.ScribblesJobID}}">Logs</a>
+        <a class="btn small ghost" href="/compare?ids={{.Run.Job.ScribblesJobID}}">Compare</a>
+        {{if .Run.Job.MLFlowRunID}}<a class="btn small ghost" href="/mlflow?job={{.Run.Job.ScribblesJobID}}">MLflow</a>{{end}}
+      </div>
+    </details>
+    {{end}}
+  </div>
+  {{else}}<p class="muted">No jobs tracked yet.</p>{{end}}
+</section>
+{{end}}
+{{end}}
