@@ -13,7 +13,7 @@ This deployment uses `BOARD_MODE=ai`. The design follows `Scribbles Board spec f
 
 Ships dark-first with the **Midnight** palette (`#0D0B1A`), seven curated white / black / red themes and a fully editable custom theme.
 
-The entire UI uses **JetBrains Mono Nerd Font**, bundled locally without an external font CDN. The Muscovy mark is used in the sidebar, login card, favicon and PWA manifest.
+The interface uses **Söhne** where it is available and falls back to **Inter**, system sans-serif faces and the bundled **JetBrains Mono Nerd Font**. Söhne is a licensed Klim typeface and is not redistributed with the Board: install it locally or add licensed `soehne-*.woff2` files and the corresponding `@font-face` sources in `internal/web/static/app.css`. Code, keys and logs always use the bundled JetBrains Mono Nerd Font, without an external font CDN. The Muscovy mark is used in the sidebar, login card, favicon and PWA manifest.
 
 ## Architecture
 
@@ -41,7 +41,7 @@ Go Board
   |      Optional external signed POST
   |
   +── MLflow
-  |      Experiments, metrics, parameters and artifacts
+  |      Experiments, runs, metric histories and artifacts
   |
   +── Loki
   |      Training and infrastructure logs
@@ -108,13 +108,16 @@ AI mode turns the board into an operational interface for Scribbles Cloud.
 - Scheduler-owned job states and status-to-column mapping.
 - Needs attention column for failed jobs.
 - Job badges for workload, accelerator, worker and attempt.
-- Runs table with submission and sweep support.
+- Runs table with submission and parameter sweep support.
 - Compare view for experiment reproducibility.
 - Fleet dashboard for worker capacity and availability.
 - Models view for registered model versions.
 - Operations console for Scribbles API routes.
-- Cluster dashboard powered by Prometheus.
-- MLflow experiment and artifact browser.
+- Cluster dashboard powered by Prometheus with collapsible per-node gauges.
+- GPU dashboard with capability profiles, live telemetry and one-hour history.
+- Resource efficiency page for per-node utilisation and per-run throughput.
+- MLflow experiment and run browser with metric-history charts and artifact browsing.
+- Job-to-MLflow-run navigation.
 - Loki log viewer with per-job filtering.
 - Cancel, retry and submit actions.
 - In-app ntfy publishing and subscriptions.
@@ -151,13 +154,17 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-The default deployment uses:
+The current Compose deployment uses:
 
-- Board HTTP: `8080`
-- Silo S3 API: internal port `9000`
-- Silo console: internal port `9001`
-- Optional webhook listener: `8181`
-- Optional Training Intelligence dashboard: `8090`
+| Service | Container port | Host port |
+|---|---:|---:|
+| Board HTTP | 8080 | 8182 |
+| Webhook listener | 8181 | 8183 |
+| Silo S3 API | 9000 | Internal only |
+| Silo console | 9001 | Internal only |
+| Training Intelligence dashboard | 8090 | 8090 |
+
+The Training Intelligence service is optional and must be started with the `intelligence` Compose profile.
 
 The board uses SQLite. PostgreSQL is not involved in board persistence.
 
@@ -166,7 +173,7 @@ Check the deployment:
 ```bash
 docker compose ps
 
-curl -fsS http://127.0.0.1:8080/healthz
+curl -fsS http://127.0.0.1:8182/healthz
 
 docker compose logs -f board
 ```
@@ -174,7 +181,7 @@ docker compose logs -f board
 Open:
 
 ```text
-http://<host>:8080
+http://<host>:8182
 ```
 
 Change the sample credentials before exposing the application.
@@ -187,7 +194,7 @@ The production deployment is designed to run as a Portainer stack.
 2. Point Portainer to the repository.
 3. Set the Compose path to `docker-compose.yml`.
 4. Configure environment variables.
-5. Ensure `litestream.yml` is available in the stack directory.
+5. Ensure `litestream.yml` is available at the configured host path.
 6. Deploy the stack.
 
 The board image is built from the Dockerfile.
@@ -199,11 +206,13 @@ The deployment includes:
 - `minio-init`
 - `litestream`
 
+The optional `intelligence` service is enabled through the `intelligence` Compose profile.
+
 The board joins the application network and the external `monitoring` network.
 
 The monitoring network provides access to Prometheus and Loki without publishing those services' internal ports specifically for the board.
 
-Put a TLS reverse proxy in front of port `8080`. Traefik, Caddy and nginx are suitable options.
+Put a TLS reverse proxy in front of the Board's host port (`8182` in the current Compose configuration). Traefik, Caddy and nginx are suitable options.
 
 ---
 
@@ -266,6 +275,9 @@ It also queries Prometheus for cluster information.
 
 The Cluster page displays:
 
+- Collapsible per-node dashboards with CPU, RAM, filesystem, network and load bar gauges.
+- Status lights per node: green available, yellow busy, red offline.
+- Per-node GPU gauges for utilisation, VRAM, temperature and power.
 - Scribbles API availability.
 - Worker availability.
 - MLflow availability.
@@ -319,7 +331,7 @@ All settings are environment variables. See `.env.example`.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `BOARD_ADDR` | `:8080` | HTTP listen address |
+| `BOARD_ADDR` | `:8080` | HTTP listen address inside the container |
 | `BOARD_DB_PATH` | `./data/board.db` | SQLite database |
 | `BOARD_DATA_DIR` | `./data` | Local upload storage |
 | `BOARD_PASSWORD_HASH` | — | bcrypt login password hash |
@@ -339,13 +351,14 @@ All settings are environment variables. See `.env.example`.
 | `SCRIBBLES_API_TOKEN` | blank | Dedicated API token |
 | `WORKER_TOKEN` | blank | Worker API token fallback |
 | `BOARD_PROMETHEUS_URL` | `http://192.168.1.121:9090` | Prometheus endpoint |
+| `LOKI_URL` | `http://loki:3100` | Loki backend endpoint |
 | `BOARD_LINK_MLFLOW` | blank | MLflow browser link |
 | `BOARD_LINK_GRAFANA` | blank | Grafana browser link |
 | `BOARD_LINK_LOKI` | blank | Grafana Explore browser link |
 | `BOARD_LINK_WORKERS` | blank | Worker page link |
 | `BOARD_HUB_URL` | `http://192.168.1.121:9088/hub` | Mallard Hub shortcut |
 | `BOARD_SCRIBBLES_URL` | `http://192.168.1.121:8181/main` | Scribbles shortcut |
-| `HOOK_LISTEN` | blank | Webhook listener |
+| `HOOK_LISTEN` | `:8181` in Compose | Webhook listener inside the container |
 | `HOOK_SECRET` | blank | Webhook HMAC secret |
 | `GITHUB_TOKEN` | blank | Read-only GitHub token |
 | `TELEGRAM_BOT_TOKEN` | blank | Telegram bot token |
@@ -366,7 +379,7 @@ For example:
 |---|---|---|
 | Loki | `http://loki:3100` | Grafana Explore |
 | Prometheus | `http://prometheus:9090` | Grafana |
-| MLflow | `http://mlflow:5000` | Configured MLflow UI |
+| MLflow | Configured tracking endpoint | Configured MLflow UI |
 | Silo | `http://minio:9000` | Not published by default |
 | Scribbles | Configured API endpoint | Configured application URL |
 
@@ -427,8 +440,10 @@ Retry resubmits the stored job configuration because the API does not expose a d
 | Fleet | Worker capacity, hardware and heartbeat information |
 | Models | Registered model versions and artifacts |
 | Operations | API route catalog and execution console |
-| Cluster | Prometheus-backed infrastructure dashboard |
-| MLflow | Experiments, metrics, parameters and artifacts |
+| Cluster | Prometheus-backed infrastructure dashboard with per-node gauges |
+| GPUs | Per-card utilisation, VRAM, temperature, power, history and capability profiles |
+| Efficiency | Per-node utilisation and per-run throughput and resource efficiency |
+| MLflow | Experiments, runs, hyperparameters, metric histories, charts and artifacts |
 | Logs | Loki LogQL interface |
 
 ### Runs and sweeps
@@ -496,6 +511,63 @@ Fleet displays:
 ### Models
 
 The Models page displays registered model versions, their source jobs, MLflow links and artifact links.
+
+### MLflow
+
+The MLflow page provides an integrated interface for experiment tracking.
+
+The board reads from the MLflow Tracking REST API. MLflow remains the source of truth for experiment runs, metrics, parameters and artifacts.
+
+Features include:
+
+- Experiment discovery and selection.
+- Automatic selection of the active `Scribbles` experiment when available.
+- Recent runs table.
+- Run status and lifecycle information.
+- Run ID and experiment details.
+- Start and end timestamps.
+- Artifact URI.
+- Hyperparameters and tags.
+- Latest recorded metric values and steps.
+- Metric-history retrieval by run and metric key.
+- Training history charts rendered as SVG.
+- Model artifact browsing and download links.
+- Direct links to the corresponding MLflow UI run.
+
+#### Training history charts
+
+The run detail page renders metric history as server-generated SVG.
+
+No external JavaScript charting library is required.
+
+Two chart groups are supported:
+
+| Chart | Metrics |
+|---|---|
+| Loss | `loss`, `loss_test` |
+| Accuracy | `accuracy`, `accuracy_test` |
+
+Metric values are retrieved from MLflow's metric-history API and plotted against their training steps.
+
+#### Job-to-run navigation
+
+Scribbles job records contain the associated MLflow run ID.
+
+The board supports opening a run through either:
+
+```text
+/mlflow?run=<run_id>
+```
+
+or:
+
+```text
+/mlflow?job=<job_id>
+```
+
+When a job ID is supplied, the board resolves its associated MLflow run ID and opens the corresponding run detail page.
+
+The run detail page also provides a link to open that run directly in the MLflow interface.
 
 ### Operations
 
@@ -873,7 +945,7 @@ The exact Docker volume name depends on the Compose project name.
 
 Run behind a TLS reverse proxy.
 
-Do not expose port `8080` directly to the public internet.
+Do not expose the Board directly to the public internet.
 
 In AI mode, restrict the webhook listener to trusted network sources.
 
