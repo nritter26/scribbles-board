@@ -296,7 +296,21 @@ func (s *Server) routes() {
 	s.mux = http.NewServeMux()
 
 	staticSub, _ := fs.Sub(assets, "static")
-	s.mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticSub))))
+	staticFiles := http.StripPrefix("/static/", http.FileServer(http.FS(staticSub)))
+	s.mux.Handle("GET /static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Assets are not content-hashed, so the longer lifetime covers the
+		// files that only change with a release (fonts, images) while CSS
+		// and JS keep a short one so a deploy is picked up quickly.
+		maxAge := "300"
+		if strings.HasPrefix(r.URL.Path, "/static/fonts/") ||
+			strings.HasSuffix(r.URL.Path, ".png") ||
+			strings.HasSuffix(r.URL.Path, ".svg") {
+			maxAge = "86400"
+		}
+
+		w.Header().Set("Cache-Control", "public, max-age="+maxAge)
+		staticFiles.ServeHTTP(w, r)
+	}))
 
 	// Auth.
 	s.ui("GET /login", s.handleLoginPage)

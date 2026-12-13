@@ -1,12 +1,14 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"scribbles/internal/mlflow"
 )
@@ -313,6 +315,63 @@ func buildOverlayChart(title string, keys []string, runs []overlayRun) MLflowCha
 	return buildChart(title, inputs)
 }
 
+// loadMetricHistories fetches the metric histories plotted for one run. The
+// requests are independent, so they are issued together; doing them one after
+// another made a run page wait a full round trip per metric.
+func loadMetricHistories(
+	ctx context.Context,
+	client *mlflow.Client,
+	runID string,
+	run mlflow.Run,
+	keys []string,
+) (map[string][]mlflow.Metric, error) {
+	results := make([][]mlflow.Metric, len(keys))
+	errs := make([]error, len(keys))
+
+	var wg sync.WaitGroup
+
+	for i, key := range keys {
+		if _, exists := run.MetricValue(key); !exists {
+			continue
+		}
+
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+
+			history, err := client.GetMetricHistory(ctx, runID, key)
+			if err != nil {
+				errs[i] = fmt.Errorf(
+					"Could not load metric history for %s: %w",
+					key,
+					err,
+				)
+				return
+			}
+
+			results[i] = history
+		}()
+	}
+
+	wg.Wait()
+
+	histories := make(map[string][]mlflow.Metric, len(keys))
+
+	var firstErr error
+
+	for i, key := range keys {
+		if errs[i] != nil && firstErr == nil {
+			firstErr = errs[i]
+		}
+
+		if results[i] != nil {
+			histories[key] = results[i]
+		}
+	}
+
+	return histories, firstErr
+}
+
 // overlayRunLabel keeps legend entries short for long run ids.
 func overlayRunLabel(run mlflow.Run) string {
 	if name := strings.TrimSpace(run.Name); name != "" {
@@ -346,6 +405,24 @@ func parseOverlayRuns(raw, base string, max int) []string {
 	return out
 }
 
+// experimentsResult carries the experiment lookup that runs alongside the
+// rest of an MLflow page load.
+type experimentsResult struct {
+	experiments []mlflow.Experiment
+	err         error
+}
+
+// hasExperiment reports whether the experiment list contains id.
+func hasExperiment(experiments []mlflow.Experiment, id string) bool {
+	for _, experiment := range experiments {
+		if experiment.ID == id {
+			return true
+		}
+	}
+
+	return false
+}
+
 // handleMLflow lists recent runs or shows one run with metrics, parameters
 // and artifacts. Training writes the runs; the board links and reads them.
 func (s *Server) handleMLflow(w http.ResponseWriter, r *http.Request) {
@@ -362,32 +439,19 @@ func (s *Server) handleMLflow(w http.ResponseWriter, r *http.Request) {
 
 	q := r.URL.Query()
 
-	// Discover experiments before loading runs.
-	experiments, err := client.SearchExperiments(r.Context(), 1000)
-	if err != nil {
-		view.Error = "Could not load MLflow experiments: " + err.Error()
-	} else {
-		view.Experiments = experiments
-	}
-
-	// Select the requested experiment, defaulting to Scribbles.
+	// Keep the requested experiment selected in the picker while the run
+	// itself loads; a run overrides it with its own experiment below.
 	view.ExperimentID = strings.TrimSpace(q.Get("experiment"))
 
-	if view.ExperimentID == "" {
-		view.ExperimentID = defaultMLflowExperiment(experiments)
-	} else {
-		found := false
-		for _, experiment := range experiments {
-			if experiment.ID == view.ExperimentID {
-				found = true
-				break
-			}
-		}
+	// The experiment list feeds the selector on every page, but loading one
+	// run does not depend on it, so fetch it alongside the run instead of
+	// making the run page wait for both round trips in turn.
+	experimentsCh := make(chan experimentsResult, 1)
 
-		if !found && view.Error == "" {
-			view.Error = "The selected MLflow experiment was not found."
-		}
-	}
+	go func() {
+		experiments, err := client.SearchExperiments(r.Context(), 1000)
+		experimentsCh <- experimentsResult{experiments: experiments, err: err}
+	}()
 
 	runID := strings.TrimSpace(q.Get("run"))
 
@@ -405,6 +469,16 @@ func (s *Server) handleMLflow(w http.ResponseWriter, r *http.Request) {
 
 	if runID != "" {
 		run, err := client.GetRun(r.Context(), runID)
+
+		// Collect the experiment lookup now that the run request is in
+		// flight; it has usually finished by this point.
+		experiments := <-experimentsCh
+		if experiments.err != nil {
+			view.Error = "Could not load MLflow experiments: " + experiments.err.Error()
+		} else {
+			view.Experiments = experiments.experiments
+		}
+
 		if err != nil {
 			view.Error = err.Error()
 		} else {
@@ -418,27 +492,77 @@ func (s *Server) handleMLflow(w http.ResponseWriter, r *http.Request) {
 
 			view.Run = &run
 
-			// Load histories for the metrics used by the charts.
-			histories := make(map[string][]mlflow.Metric)
+			// Optional overlay: plot the same metrics from other runs so
+			// execution paths can be compared inside one chart.
+			overlayIDs := parseOverlayRuns(q.Get("overlay"), runID, 3)
+			view.OverlayParam = strings.Join(overlayIDs, ", ")
 
+			// Every MLflow call below is an independent round trip, so run
+			// them together: a run page otherwise pays one request per
+			// metric plus one per comparison run, serially.
 			chartKeys := []string{"loss", "loss_test", "accuracy", "accuracy_test"}
-			for _, key := range chartKeys {
-				if _, exists := run.MetricValue(key); !exists {
-					continue
-				}
 
-				history, err := client.GetMetricHistory(
+			histories := make(map[string][]mlflow.Metric)
+			var historyErr error
+
+			var overlayRuns []overlayRun
+			overlayErr := make([]error, len(overlayIDs))
+			var artifacts []mlflow.Artifact
+
+			var wg sync.WaitGroup
+
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				histories, historyErr = loadMetricHistories(
 					r.Context(),
+					client,
 					runID,
-					key,
+					run,
+					chartKeys,
 				)
-				if err != nil {
-					view.Error = "Could not load metric history for " +
-						key + ": " + err.Error()
-					continue
-				}
+			}()
 
-				histories[key] = history
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				loaded, err := client.ListArtifacts(r.Context(), runID, "")
+				if err == nil {
+					artifacts = loaded
+				}
+			}()
+
+			overlayRuns = make([]overlayRun, len(overlayIDs))
+			for i, overlayID := range overlayIDs {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					other, err := client.GetRun(r.Context(), overlayID)
+					if err != nil {
+						overlayErr[i] = err
+						return
+					}
+					otherHistories, err := loadMetricHistories(
+						r.Context(),
+						client,
+						overlayID,
+						other,
+						chartKeys,
+					)
+					if err != nil {
+						overlayErr[i] = err
+						return
+					}
+					overlayRuns[i] = overlayRun{
+						ID: overlayID, Label: overlayRunLabel(other), Histories: otherHistories,
+					}
+				}()
+			}
+
+			wg.Wait()
+
+			if historyErr != nil && view.Error == "" {
+				view.Error = historyErr.Error()
 			}
 
 			view.Charts = []MLflowChart{
@@ -454,36 +578,21 @@ func (s *Server) handleMLflow(w http.ResponseWriter, r *http.Request) {
 				),
 			}
 
-			// Optional overlay: plot the same metrics from other runs so
-			// execution paths can be compared inside one chart.
-			overlayIDs := parseOverlayRuns(q.Get("overlay"), runID, 3)
-			view.OverlayParam = strings.Join(overlayIDs, ", ")
 			if len(overlayIDs) > 0 {
 				runs := []overlayRun{{
 					ID: runID, Label: overlayRunLabel(run), Histories: histories,
 				}}
-				for _, overlayID := range overlayIDs {
-					other, err := client.GetRun(r.Context(), overlayID)
-					if err != nil {
-						view.Error = "Could not load comparison run " + overlayID + ": " + err.Error()
+				for i, overlayID := range overlayIDs {
+					if overlayErr[i] != nil {
+						if view.Error == "" {
+							view.Error = "Could not load comparison run " + overlayID +
+								": " + overlayErr[i].Error()
+						}
 						continue
 					}
-					otherHistories := map[string][]mlflow.Metric{}
-					for _, key := range chartKeys {
-						if _, exists := other.MetricValue(key); !exists {
-							continue
-						}
-						history, err := client.GetMetricHistory(r.Context(), overlayID, key)
-						if err != nil {
-							continue
-						}
-						otherHistories[key] = history
-					}
-					runs = append(runs, overlayRun{
-						ID: overlayID, Label: overlayRunLabel(other), Histories: otherHistories,
-					})
+					runs = append(runs, overlayRuns[i])
 					view.OverlayRuns = append(view.OverlayRuns, MLflowOverlayRun{
-						ID: overlayID, Label: overlayRunLabel(other),
+						ID: overlayID, Label: overlayRuns[i].Label,
 					})
 				}
 				if len(runs) > 1 {
@@ -501,39 +610,52 @@ func (s *Server) handleMLflow(w http.ResponseWriter, r *http.Request) {
 				view.ExperimentID = run.ExperimentID
 			}
 
-			if artifacts, err := client.ListArtifacts(
-				r.Context(),
-				runID,
-				"",
-			); err == nil {
-				for _, artifact := range artifacts {
-					view.Artifacts = append(
-						view.Artifacts,
-						MLflowArtifact{
-							Artifact: artifact,
-							URL:      client.ArtifactURL(runID, artifact.Path),
-						},
-					)
-				}
+			for _, artifact := range artifacts {
+				view.Artifacts = append(
+					view.Artifacts,
+					MLflowArtifact{
+						Artifact: artifact,
+						URL:      client.ArtifactURL(runID, artifact.Path),
+					},
+				)
 			}
 		}
-	} else if view.ExperimentID != "" {
-		runs, err := client.SearchRuns(
-			r.Context(),
-			view.ExperimentID,
-			100,
-		)
-
-		if err != nil {
-			view.Error = err.Error()
+	} else {
+		experiments := <-experimentsCh
+		if experiments.err != nil {
+			view.Error = "Could not load MLflow experiments: " + experiments.err.Error()
 		} else {
-			for i := range runs {
-				if runs[i].Name == "" {
-					runs[i].Name = runs[i].ID
-				}
-			}
+			view.Experiments = experiments.experiments
+		}
 
-			view.Runs = runs
+		// Select the requested experiment, defaulting to Scribbles.
+		view.ExperimentID = strings.TrimSpace(q.Get("experiment"))
+
+		if view.ExperimentID == "" {
+			view.ExperimentID = defaultMLflowExperiment(experiments.experiments)
+		} else if !hasExperiment(experiments.experiments, view.ExperimentID) &&
+			view.Error == "" {
+			view.Error = "The selected MLflow experiment was not found."
+		}
+
+		if view.ExperimentID != "" {
+			runs, err := client.SearchRuns(
+				r.Context(),
+				view.ExperimentID,
+				100,
+			)
+
+			if err != nil {
+				view.Error = err.Error()
+			} else {
+				for i := range runs {
+					if runs[i].Name == "" {
+						runs[i].Name = runs[i].ID
+					}
+				}
+
+				view.Runs = runs
+			}
 		}
 	}
 

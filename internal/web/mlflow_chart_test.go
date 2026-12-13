@@ -2,8 +2,13 @@ package web
 
 import (
 	"bytes"
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"scribbles/internal/config"
@@ -155,6 +160,71 @@ func TestBuildOverlayChartPlotsEachRun(t *testing.T) {
 	// Both runs share the axes, so equal steps must line up vertically.
 	if chart.Series[0].Dots[0].X != chart.Series[1].Dots[0].X {
 		t.Fatalf("steps are not aligned: %+v %+v", chart.Series[0].Dots[0], chart.Series[1].Dots[0])
+	}
+}
+
+func TestLoadMetricHistoriesFetchesPresentKeys(t *testing.T) {
+	var mu sync.Mutex
+
+	requested := map[string]bool{}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := r.URL.Query().Get("metric_key")
+
+		mu.Lock()
+		requested[key] = true
+		mu.Unlock()
+
+		fmt.Fprintf(w, `{"metrics":[{"key":%q,"value":0.5,"step":1}]}`, key)
+	}))
+	defer srv.Close()
+
+	run := mlflow.Run{Metrics: []mlflow.Metric{{Key: "loss"}, {Key: "accuracy"}}}
+
+	histories, err := loadMetricHistories(
+		context.Background(),
+		mlflow.New(srv.URL),
+		"run-1",
+		run,
+		[]string{"loss", "loss_test", "accuracy"},
+	)
+	if err != nil {
+		t.Fatalf("loadMetricHistories: %v", err)
+	}
+
+	if len(histories) != 2 {
+		t.Fatalf("histories = %v", histories)
+	}
+
+	for _, key := range []string{"loss", "accuracy"} {
+		if len(histories[key]) != 1 {
+			t.Errorf("missing history for %s", key)
+		}
+	}
+
+	// A metric the run never logged must not cost a request.
+	if requested["loss_test"] {
+		t.Fatal("fetched a history for an absent metric")
+	}
+}
+
+func TestLoadMetricHistoriesReportsFailure(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	run := mlflow.Run{Metrics: []mlflow.Metric{{Key: "loss"}}}
+
+	_, err := loadMetricHistories(
+		context.Background(),
+		mlflow.New(srv.URL),
+		"run-1",
+		run,
+		[]string{"loss"},
+	)
+	if err == nil || !strings.Contains(err.Error(), "loss") {
+		t.Fatalf("error = %v", err)
 	}
 }
 
