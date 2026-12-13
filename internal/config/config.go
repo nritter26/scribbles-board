@@ -74,6 +74,14 @@ type Config struct {
 	AlertWorkerOfflineMin int
 	AlertQueuedMin        int
 
+	// ESP32-C power bridge. Only the Board talks to it; each host is switched
+	// through the opto coupler. Protected nodes cannot be powered off from the
+	// UI, which keeps the control plane reachable.
+	PowerURL       string
+	PowerToken     string
+	PowerNodes     []string
+	PowerProtected []string
+
 	// Prometheus powers the minimal cluster dashboard. The queries are the
 	// checks taken from cluster-dashboard.md; when the endpoint is unreachable
 	// the page reports that instead of failing.
@@ -120,7 +128,11 @@ func Load() Config {
 		AlertWorkerOfflineMin: envInt("ALERT_WORKER_OFFLINE_MINUTES", 10),
 		AlertQueuedMin:        envInt("ALERT_QUEUED_MINUTES", 15),
 		PrometheusURL:         externalURL("BOARD_PROMETHEUS_URL", "http://192.168.1.121:9090"),
-		LokiURL: 	       strings.TrimRight(strings.TrimSpace(os.Getenv("LOKI_URL")), "/"),
+		PowerURL:              strings.TrimRight(strings.TrimSpace(os.Getenv("BOARD_POWER_URL")), "/"),
+		PowerToken:            os.Getenv("BOARD_POWER_TOKEN"),
+		PowerNodes:            envList("BOARD_POWER_NODES", "mallardhub,mallard-server2,mallard-server3,mallard-i7-mpc"),
+		PowerProtected:        envList("BOARD_POWER_PROTECTED", "mallardhub"),
+		LokiURL:               strings.TrimRight(strings.TrimSpace(os.Getenv("LOKI_URL")), "/"),
 	}
 	mb, err := strconv.ParseInt(env("MAX_UPLOAD_MB", "20"), 10, 64)
 	if err != nil || mb <= 0 {
@@ -190,6 +202,22 @@ func (c Config) UseS3() bool {
 
 // AuthEnabled reports whether web login is configured.
 func (c Config) AuthEnabled() bool { return strings.TrimSpace(c.PasswordHash) != "" }
+
+// envList reads a comma separated list, dropping blanks.
+func envList(key, def string) []string {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		raw = def
+	}
+	var out []string
+	for _, part := range strings.Split(raw, ",") {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
 
 // boardMode normalizes BOARD_MODE. Anything unknown falls back to the plain
 // project-management board, which keeps existing deployments unchanged.

@@ -1,0 +1,100 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div>
+    <div class="crumbs"><a href="/">Projects</a> / <span>Infrastructure</span></div>
+    <h1>Power</h1>
+    <p class="muted">ESP32-C bridge over the opto coupler. Protected nodes cannot be switched off; every attempt is logged.</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn ghost" href="/cluster">▦ Hosts</a>
+    <a class="btn ghost" href="/fleet">▥ Workers</a>
+  </div>
+</div>
+
+{{if not .Configured}}
+<div class="empty-state">
+  <h2>Power bridge is not configured</h2>
+  <p class="muted">Set <code>BOARD_POWER_URL</code> (and optionally <code>BOARD_POWER_TOKEN</code>) to the ESP32-C bridge. The bridge exposes <code>GET /status</code> and <code>POST /nodes/{name}/{on|off|restart}</code>.</p>
+</div>
+{{end}}
+
+{{if .BridgeError}}
+<div class="panel alert">
+  <strong>Bridge unreachable.</strong> <span class="muted">{{.BridgeError}}</span>
+</div>
+{{end}}
+
+{{if .Nodes}}
+<div class="power-grid">
+  {{range .Nodes}}
+  <article class="panel power-card {{if .Protected}}protected{{end}}">
+    <div class="panel-head">
+      <h2>{{.Name}}</h2>
+      <span class="power-state {{lower .Power}}">{{if .Power}}{{.Power}}{{else}}unknown{{end}}</span>
+    </div>
+    <dl class="meta-list">
+      <dt>Reachable</dt><dd>{{if .Reachable}}yes{{else}}no{{end}}</dd>
+      <dt>Last seen</dt><dd>{{if .LastSeen}}{{relTime .LastSeen}}{{else}}—{{end}}</dd>
+      <dt>Active jobs</dt><dd>{{if .ActiveJobs}}{{.ActiveJobs}}{{else}}0{{end}}</dd>
+      {{if .Protected}}<dt>Protection</dt><dd>control plane · power-off blocked</dd>{{end}}
+    </dl>
+    {{if .Error}}<p class="muted small">{{.Error}}</p>{{end}}
+
+    <details class="power-actions">
+      <summary>{{if .Protected}}View controls{{else}}Switch power{{end}}</summary>
+      <form method="post" action="/power/{{.Name}}/on" class="inline">
+        <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+        <button class="btn small" type="submit">⏻ Power on</button>
+      </form>
+      {{if not .Protected}}
+      <form method="post" action="/power/{{.Name}}/restart" class="power-off-form" onsubmit="return confirm('Restart {{.Name}}?{{if .ActiveJobs}} It has {{.ActiveJobs}} active job(s).{{end}}')">
+        <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+        <label class="check"><input type="checkbox" name="confirm" value="1" required> Confirm restart</label>
+        {{if .ActiveJobs}}<label class="check"><input type="checkbox" name="force" value="1"> Force despite active workloads</label>{{end}}
+        <button class="btn small ghost" type="submit">↻ Restart</button>
+      </form>
+      <form method="post" action="/power/{{.Name}}/off" class="power-off-form" onsubmit="return confirm('Power off {{.Name}}?{{if .ActiveJobs}} It has {{.ActiveJobs}} active job(s).{{end}}')">
+        <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+        <label class="check"><input type="checkbox" name="confirm" value="1" required> Confirm power off</label>
+        {{if .ActiveJobs}}<label class="check"><input type="checkbox" name="force" value="1"> Force despite active workloads</label>{{end}}
+        <p class="muted small">Kubernetes has no drain route in the Scribbles API, so queued and running jobs are cancelled from Runs first.</p>
+        <button class="btn small ghost danger" type="submit">⏼ Power off</button>
+      </form>
+      {{else}}
+      <p class="muted small">This node keeps the control plane reachable. Restart or power-off is refused here; use the host console.</p>
+      {{end}}
+    </details>
+  </article>
+  {{end}}
+</div>
+{{else if .Configured}}
+<p class="muted">No nodes are configured. Set <code>BOARD_POWER_NODES</code> to a comma separated list.</p>
+{{end}}
+
+<section class="panel">
+  <div class="panel-head"><h2>Operation log</h2><span class="pill">{{len .History}}</span></div>
+  {{if .History}}
+  <div class="table-wrap">
+  <table class="data-table">
+    <thead><tr><th>When</th><th>Node</th><th>Action</th><th>Outcome</th><th>Detail</th><th>Actor</th></tr></thead>
+    <tbody>
+    {{range .History}}
+    <tr>
+      <td class="muted small">{{relTime .CreatedAt}}</td>
+      <td><code>{{.Node}}</code></td>
+      <td>{{.Action}}</td>
+      <td><span class="power-outcome {{.Outcome}}">{{.Outcome}}</span></td>
+      <td class="small">{{.Detail}}</td>
+      <td class="muted small">{{.Actor}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+  <p class="muted">No power operations recorded yet.</p>
+  {{end}}
+</section>
+{{end}}
+{{end}}

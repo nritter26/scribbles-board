@@ -1131,3 +1131,71 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(3px); 
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* Infrastructure power controls */
+.power-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.power-card.protected {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.power-state {
+  display: inline-flex;
+  padding: 0.12rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 0.72rem;
+  text-transform: capitalize;
+}
+
+.power-state.on {
+  border-color: #34d39955;
+  color: #34d399;
+  background: #34d39914;
+}
+
+.power-state.off,
+.power-state.unknown {
+  color: var(--muted);
+  background: var(--surface-2);
+}
+
+.power-actions {
+  border-top: 1px solid var(--border);
+  padding-top: 0.6rem;
+  margin-top: 0.4rem;
+}
+
+.power-actions summary {
+  cursor: pointer;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.power-off-form {
+  margin-top: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.power-outcome {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.power-outcome.sent { color: #34d399; }
+.power-outcome.failed { color: #f87171; }
+.power-outcome.refused { color: #fbbf24; }
+
+.panel.alert {
+  border-color: #f8717188;
+  background: #f8717110;
+  margin-bottom: 1rem;
+}
