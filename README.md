@@ -1102,6 +1102,14 @@ The board does not independently modify scheduler-owned job state. Job updates c
 
 ---
 
+## License
+
+Released under the [Apache License 2.0](LICENSE).
+
+You may use, modify and distribute the board, including commercially, provided you keep the copyright and license notices and state any changes you make. The license also grants a patent license from contributors and includes the standard warranty and liability disclaimers.
+
+Söhne is a licensed Klim typeface and is not covered by this license; the board neither redistributes nor requires it.
+
 **Scribbles Board — Part of Scribble Cloud.**
 
 An operational interface for managing experiments, observing workers and understanding the infrastructure behind AI training.
