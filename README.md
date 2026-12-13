@@ -1033,6 +1033,21 @@ Rotate all sample credentials before production.
 
 ---
 
+## Performance
+
+The board keeps page rendering local and isolates every external system behind a client with its own timeout, so a slow integration degrades one view instead of the whole app.
+
+- **MLflow pages load their data concurrently.** The independent requests for a run's metric histories, its artifacts and each comparison run are issued together, and the experiment lookup overlaps the run fetch. A run page costs two round trips to the tracking server instead of one per metric, and an overlay costs one more per set of comparison runs.
+- **Static assets are cacheable.** Fonts and images are served with a one-day `Cache-Control`, CSS and JS with five minutes. Filenames are not content-hashed, so the short lifetime for code means a deploy is picked up promptly while repeated navigation still reuses the files.
+- **The brand mark is shipped at display size** (128 px rather than 1254 px) because it renders at 54 px in the sidebar.
+- **Repository metadata** is cached in memory and SQLite for ten minutes.
+
+Charts are generated on the server as plain SVG with no charting library, and point markers are dropped above 120 points per series to keep large histories cheap to render.
+
+Known limits: the bundled JetBrains Mono fonts are full TTFs of roughly 2.4 MB each and text responses are not compressed, so first-load page weight is dominated by fonts unless a reverse proxy in front of the board enables gzip or brotli.
+
+---
+
 ## Repository layout
 
 ```text
