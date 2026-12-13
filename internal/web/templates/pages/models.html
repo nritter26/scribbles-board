@@ -4,20 +4,24 @@
   <div>
     <div class="crumbs"><a href="/">Projects</a> / <span>AI stack</span></div>
     <h1>Models</h1>
-    <p class="muted">Registered versions with their source run and artifact link. MLflow stays the source of truth.</p>
+    <p class="muted">Registered versions with their source run and artifact link. MLflow stays the source of truth; promotion is the operational view.</p>
   </div>
-  <div class="head-actions"><a class="btn ghost" href="/runs">Runs</a></div>
+  <div class="head-actions">
+    <a class="btn ghost" href="/datasets">▤ Datasets</a>
+    <a class="btn ghost" href="/runs">Runs</a>
+  </div>
 </div>
 
 {{if .Models}}
 <div class="table-wrap">
 <table class="data-table">
-  <thead><tr><th>Model</th><th>Version</th><th>Source job</th><th>Artifact</th><th>Updated</th></tr></thead>
+  <thead><tr><th>Model</th><th>Version</th><th>Status</th><th>Source job</th><th>Artifact</th><th>Updated</th><th></th></tr></thead>
   <tbody>
   {{range .Models}}
   <tr>
     <td>{{.Name}}</td>
     <td><span class="key-badge">{{.Version}}</span></td>
+    <td><span class="model-status {{.Status}}">{{.Status}}</span></td>
     <td>{{if .SourceJobID}}<code>#{{deref .SourceJobID}}</code>{{else}}—{{end}}</td>
     <td>
       {{if .MLFlowURL}}<a href="{{.MLFlowURL}}" target="_blank" rel="noopener">MLflow ↗</a>{{end}}
@@ -25,6 +29,20 @@
       {{if and (not .MLFlowURL) (not .ArtifactURI)}}—{{end}}
     </td>
     <td class="muted small">{{relTime .UpdatedAt}}</td>
+    <td class="model-actions">
+      {{if ne .Status "production"}}
+      <form method="post" action="/models/{{.ID}}/promote" class="inline">
+        <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+        <button class="btn small primary" type="submit">{{if eq .Status "archived"}}Rollback{{else}}Promote{{end}}</button>
+      </form>
+      {{end}}
+      {{if ne .Status "archived"}}
+      <form method="post" action="/models/{{.ID}}/archive" class="inline">
+        <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+        <button class="btn small ghost" type="submit">Archive</button>
+      </form>
+      {{end}}
+    </td>
   </tr>
   {{end}}
   </tbody>

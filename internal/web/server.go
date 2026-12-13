@@ -388,6 +388,8 @@ func (s *Server) routes() {
 
 	// AI actions.
 	s.ui("POST /models", s.handleModelCreate)
+	s.ui("POST /models/{id}/promote", s.handleModelPromote)
+	s.ui("POST /models/{id}/archive", s.handleModelArchive)
 	s.ui("POST /datasets", s.handleDatasetCreate)
 	s.ui("POST /datasets/{id}/delete", s.handleDatasetDelete)
 	s.ui("POST /jobs/submit", s.handleJobSubmit)

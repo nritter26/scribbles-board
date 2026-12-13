@@ -60,6 +60,7 @@ type Model struct {
 	ID          int64  `json:"id"`
 	Name        string `json:"name"`
 	Version     string `json:"version"`
+	Status      string `json:"status"`
 	MLFlowURL   string `json:"mlflow_url"`
 	ArtifactURI string `json:"artifact_uri"`
 	SourceJobID *int64 `json:"source_job_id"`
@@ -859,6 +860,13 @@ func (s *Store) ListWorkers(ctx context.Context) ([]Worker, error) {
 
 // --- models ---------------------------------------------------------------
 
+// Model lifecycle statuses.
+const (
+	ModelCandidate  = "candidate"
+	ModelProduction = "production"
+	ModelArchived   = "archived"
+)
+
 // CreateModel registers a model version.
 func (s *Store) CreateModel(ctx context.Context, m Model) (Model, error) {
 	m.Name = strings.TrimSpace(m.Name)
@@ -889,9 +897,9 @@ func (s *Store) GetModel(ctx context.Context, id int64) (Model, error) {
 	var m Model
 	var src, notes sql.NullInt64
 	err := s.R.QueryRowContext(ctx,
-		`SELECT id,name,version,mlflow_url,artifact_uri,source_job_id,notes_doc_id,created_at,updated_at
+		`SELECT id,name,version,status,mlflow_url,artifact_uri,source_job_id,notes_doc_id,created_at,updated_at
 		 FROM models WHERE id = ?`, id).
-		Scan(&m.ID, &m.Name, &m.Version, &m.MLFlowURL, &m.ArtifactURI, &src, &notes, &m.CreatedAt, &m.UpdatedAt)
+		Scan(&m.ID, &m.Name, &m.Version, &m.Status, &m.MLFlowURL, &m.ArtifactURI, &src, &notes, &m.CreatedAt, &m.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, ErrNotFound
 	}
@@ -907,7 +915,7 @@ func (s *Store) GetModel(ctx context.Context, id int64) (Model, error) {
 // ListModels returns all registered models, newest first.
 func (s *Store) ListModels(ctx context.Context) ([]Model, error) {
 	rows, err := s.R.QueryContext(ctx,
-		`SELECT id,name,version,mlflow_url,artifact_uri,source_job_id,notes_doc_id,created_at,updated_at
+		`SELECT id,name,version,status,mlflow_url,artifact_uri,source_job_id,notes_doc_id,created_at,updated_at
 		 FROM models ORDER BY name, version DESC`)
 	if err != nil {
 		return nil, err
@@ -917,7 +925,7 @@ func (s *Store) ListModels(ctx context.Context) ([]Model, error) {
 	for rows.Next() {
 		var m Model
 		var src, notes sql.NullInt64
-		if err := rows.Scan(&m.ID, &m.Name, &m.Version, &m.MLFlowURL, &m.ArtifactURI, &src, &notes,
+		if err := rows.Scan(&m.ID, &m.Name, &m.Version, &m.Status, &m.MLFlowURL, &m.ArtifactURI, &src, &notes,
 			&m.CreatedAt, &m.UpdatedAt); err != nil {
 			return nil, err
 		}
@@ -930,6 +938,46 @@ func (s *Store) ListModels(ctx context.Context) ([]Model, error) {
 		out = append(out, m)
 	}
 	return out, rows.Err()
+}
+
+// PromoteModel marks one version as production and archives the other
+// versions of the same model, which also covers rolling back to an older
+// version.
+func (s *Store) PromoteModel(ctx context.Context, id int64) (Model, error) {
+	m, err := s.GetModel(ctx, id)
+	if err != nil {
+		return m, err
+	}
+	tx, err := s.W.BeginTx(ctx, nil)
+	if err != nil {
+		return m, err
+	}
+	defer tx.Rollback()
+	now := Now()
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE models SET status = ?, updated_at = ? WHERE name = ? AND status = ?`,
+		ModelArchived, now, m.Name, ModelProduction); err != nil {
+		return m, err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE models SET status = ?, updated_at = ? WHERE id = ?`,
+		ModelProduction, now, id); err != nil {
+		return m, err
+	}
+	if err := tx.Commit(); err != nil {
+		return m, err
+	}
+	return s.GetModel(ctx, id)
+}
+
+// ArchiveModel retires a version without deleting its provenance.
+func (s *Store) ArchiveModel(ctx context.Context, id int64) (Model, error) {
+	if _, err := s.W.ExecContext(ctx,
+		`UPDATE models SET status = ?, updated_at = ? WHERE id = ?`,
+		ModelArchived, Now(), id); err != nil {
+		return Model{}, err
+	}
+	return s.GetModel(ctx, id)
 }
 
 // --- event cursor and dedupe ---------------------------------------------

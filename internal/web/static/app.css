@@ -1043,3 +1043,37 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(3px); 
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
+
+/* Model lifecycle */
+.model-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 0.72rem;
+  text-transform: capitalize;
+}
+
+.model-status.production {
+  border-color: #34d39955;
+  color: #34d399;
+  background: #34d39914;
+}
+
+.model-status.candidate {
+  border-color: #fbbf2455;
+  color: #fbbf24;
+  background: #fbbf2414;
+}
+
+.model-status.archived {
+  color: var(--muted);
+  background: var(--surface-2);
+}
+
+.model-actions {
+  display: flex;
+  gap: 0.35rem;
+  justify-content: flex-end;
+}

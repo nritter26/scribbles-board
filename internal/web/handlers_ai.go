@@ -190,6 +190,43 @@ func (s *Server) handleModelCreate(w http.ResponseWriter, r *http.Request) {
 	s.flashRedirect(w, r, target, "Model version saved")
 }
 
+// handleModelPromote marks a version as production and archives the rest of
+// that model. Promoting an older version is the rollback path.
+func (s *Server) handleModelPromote(w http.ResponseWriter, r *http.Request) {
+	if !s.aiReady(w, r) {
+		return
+	}
+	id, ok := paramInt(r, "id")
+	if !ok {
+		s.errorRedirect(w, r, "/models", errors.New("bad model id"))
+		return
+	}
+	m, err := s.store.PromoteModel(r.Context(), id)
+	if err != nil {
+		s.errorRedirect(w, r, "/models", err)
+		return
+	}
+	s.flashRedirect(w, r, "/models", m.Name+" "+m.Version+" is now production; earlier versions were archived")
+}
+
+// handleModelArchive retires a version while keeping its provenance.
+func (s *Server) handleModelArchive(w http.ResponseWriter, r *http.Request) {
+	if !s.aiReady(w, r) {
+		return
+	}
+	id, ok := paramInt(r, "id")
+	if !ok {
+		s.errorRedirect(w, r, "/models", errors.New("bad model id"))
+		return
+	}
+	m, err := s.store.ArchiveModel(r.Context(), id)
+	if err != nil {
+		s.errorRedirect(w, r, "/models", err)
+		return
+	}
+	s.flashRedirect(w, r, "/models", m.Name+" "+m.Version+" archived")
+}
+
 // jobForItem resolves the scheduler job behind a card.
 func (s *Server) jobForItem(r *http.Request) (store.Item, store.JobInfo, error) {
 	id, ok := paramInt(r, "id")
