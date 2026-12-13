@@ -111,16 +111,22 @@ AI mode turns the board into an operational interface for Scribbles Cloud.
 - Runs table with submission and parameter sweep support.
 - Compare view for experiment reproducibility.
 - Fleet dashboard for worker capacity and availability.
-- Models view for registered model versions.
+- Models registry with promotion, rollback and archival.
+- Versioned dataset registry with checksums, retention and job references.
+- Saved job templates with queue priority and execution hints.
 - Operations console for Scribbles API routes.
 - Cluster dashboard powered by Prometheus with collapsible per-node gauges.
 - GPU dashboard with capability profiles, live telemetry and one-hour history.
 - Resource efficiency page for per-node utilisation and per-run throughput.
+- Storage and network pages built from the Vector host metrics.
+- Infrastructure power controls for the ESP32-C bridge with safeguards.
+- Developer workspace with presets, configurations and a Jupyter link.
 - MLflow experiment and run browser with metric-history charts and artifact browsing.
 - Job-to-MLflow-run navigation.
 - Loki log viewer with per-job filtering.
 - Cancel, retry and submit actions.
 - In-app ntfy publishing and subscriptions.
+- Event-driven alerts for GPU temperature, node readiness, edge battery and artifact failures.
 - Optional Telegram training reports.
 
 ### Customization
@@ -351,6 +357,11 @@ All settings are environment variables. See `.env.example`.
 | `SCRIBBLES_API_TOKEN` | blank | Dedicated API token |
 | `WORKER_TOKEN` | blank | Worker API token fallback |
 | `BOARD_PROMETHEUS_URL` | `http://192.168.1.121:9090` | Prometheus endpoint |
+| `BOARD_POWER_URL` | blank | ESP32-C power bridge endpoint |
+| `BOARD_POWER_TOKEN` | blank | Power bridge bearer token |
+| `BOARD_POWER_NODES` | four mallard hosts | Hosts shown on the Power page |
+| `BOARD_POWER_PROTECTED` | `mallardhub` | Hosts that cannot be powered off |
+| `BOARD_JUPYTER_URL` | blank | External Jupyter link in Workspace |
 | `LOKI_URL` | `http://loki:3100` | Loki backend endpoint |
 | `BOARD_LINK_MLFLOW` | blank | MLflow browser link |
 | `BOARD_LINK_GRAFANA` | blank | Grafana browser link |
@@ -368,6 +379,8 @@ All settings are environment variables. See `.env.example`.
 | `MAX_UPLOAD_MB` | `20` | Upload size limit |
 | `ALERT_WORKER_OFFLINE_MINUTES` | `10` | Offline worker threshold |
 | `ALERT_QUEUED_MINUTES` | `15` | Stuck queued-job threshold |
+| `BOARD_GPU_TEMP_ALERT_C` | `85` | GPU temperature alert threshold |
+| `BOARD_BATTERY_ALERT_PERCENT` | `20` | Edge battery alert threshold |
 
 ### Internal and external URLs
 
@@ -437,11 +450,17 @@ Retry resubmits the stored job configuration because the API does not expose a d
 | Board | Kanban with automatic job cards and status badges |
 | Runs | Training history, submission and parameter sweeps |
 | Compare | Side-by-side experiment comparison |
-| Fleet | Worker capacity, hardware and heartbeat information |
-| Models | Registered model versions and artifacts |
+| Fleet | Worker capacity, hardware, allocations and heartbeat information |
+| Datasets | Versioned dataset registry with checksums and retention |
+| Models | Registered model versions, lifecycle status and artifacts |
+| Templates | Saved job configurations with priority and execution hints |
+| Workspace | Projects, inspectable configs, presets and the Jupyter link |
 | Operations | API route catalog and execution console |
 | Cluster | Prometheus-backed infrastructure dashboard with per-node gauges |
 | GPUs | Per-card utilisation, VRAM, temperature, power, history and capability profiles |
+| Storage | Filesystem pressure, disk throughput and the artifact backend |
+| Network | Per-host throughput and error rates |
+| Power | ESP32-C host power controls with an audit log |
 | Efficiency | Per-node utilisation and per-run throughput and resource efficiency |
 | MLflow | Experiments, runs, hyperparameters, metric histories, charts and artifacts |
 | Logs | Loki LogQL interface |
@@ -479,6 +498,8 @@ The submission interface supports:
 - Accelerator requirements.
 - Minimum RAM and VRAM.
 - Worker or Kubernetes execution targets.
+- Board-side queue priority (the Scribbles API has no priority field).
+- Saving the configuration as a reusable template.
 
 Parameter sweeps expand a parameter grid into individual jobs, capped at 50 combinations, under a shared group.
 
@@ -508,9 +529,51 @@ Fleet displays:
 - Active jobs.
 - Queued jobs.
 
+### Job templates
+
+The Templates page stores reusable configurations: workload type, config JSON,
+execution path, scheduling requirements and a Board-side queue priority. A saved
+template can be run directly, and the same fields can be saved from the Runs
+submit form. Priority is recorded on the job card and orders the Runs table; the
+Scribbles API itself does not accept a priority field.
+
+### Power management
+
+The Power page talks to the ESP32-C bridge over HTTP and never touches GPIO
+directly. Configure it with `BOARD_POWER_URL` and, when the bridge authenticates,
+`BOARD_POWER_TOKEN`:
+
+```http
+GET  {BOARD_POWER_URL}/status
+POST {BOARD_POWER_URL}/nodes/{name}/{on|off|restart}
+```
+
+`BOARD_POWER_NODES` lists the hosts shown on the page. Power-off and restart
+require an explicit confirmation, active jobs on the node produce a warning that
+must be forced, and `BOARD_POWER_PROTECTED` hosts (the control plane by default)
+can never be switched off from the Board. Every attempt, successful or refused,
+is written to the operation log.
+
+### Storage and network
+
+Storage combines filesystem pressure and disk throughput per host with the
+artifact backend and registry counts. Network shows receive/transmit rates and
+error counters. Both read the Vector host metrics used by the cluster dashboard.
+
+### Workspace
+
+The Workspace page collects project links, recent job configurations, model
+artifacts, preset benchmarks and the external Jupyter environment configured
+through `BOARD_JUPYTER_URL`. It deliberately links to Jupyter instead of
+embedding another IDE.
+
 ### Models
 
-The Models page displays registered model versions, their source jobs, MLflow links and artifact links.
+The Models page displays registered model versions, their source jobs, MLflow
+links and artifact links. Each version has a lifecycle status: promote one
+version per model to production (which archives the previous production version,
+so promoting an older version is the rollback path), or archive it without
+deleting its provenance.
 
 ### MLflow
 
@@ -601,6 +664,10 @@ ntfy handles short operational notifications:
 - Group completion.
 - Worker offline alerts.
 - Queued-job alerts.
+- GPU temperature over threshold.
+- Kubernetes node NotReady.
+- Edge battery below threshold.
+- Artifact upload failures.
 - Due-date reminders.
 
 The board supports both publishing and subscribing.
