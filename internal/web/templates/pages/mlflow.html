@@ -174,7 +174,7 @@
         stroke-linecap="round"
         stroke-linejoin="round"/>
       {{range $series.Dots}}
-      <circle cx="{{.X}}" cy="{{.Y}}" r="2.6" class="mlflow-chart-dot mlflow-dot-{{$series.Index}}"/>
+      <circle cx="{{.X}}" cy="{{.Y}}" r="2.6" class="mlflow-chart-dot mlflow-dot-{{$series.Index}}"><title>{{.Label}}</title></circle>
       {{end}}
       {{end}}
     </svg>

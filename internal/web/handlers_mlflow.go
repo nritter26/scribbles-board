@@ -25,10 +25,14 @@ type MLflowChartSeries struct {
 	Dots   []MLflowChartPoint
 }
 
-// MLflowChartPoint is one rendered data point marker.
+// MLflowChartPoint is one rendered data point marker. Label is the hover
+// tooltip: metric, step and value.
 type MLflowChartPoint struct {
-	X float64
-	Y float64
+	X     float64
+	Y     float64
+	Step  int64
+	Value float64
+	Label string
 }
 
 // MLflowChartTick is one axis label with its SVG position.
@@ -244,8 +248,12 @@ func buildMLflowChart(
 			x := chartLeft + float64(metric.Step-minStep)/stepRange*(chartRight-chartLeft)
 			y := chartBottom - (metric.Value-yMin)/valueRange*(chartBottom-chartTop)
 			points = append(points, fmt.Sprintf("%.1f,%.1f", x, y))
-			if len(metrics) <= 40 {
-				series.Dots = append(series.Dots, MLflowChartPoint{X: x, Y: y})
+			if len(metrics) <= 120 {
+				series.Dots = append(series.Dots, MLflowChartPoint{
+					X: x, Y: y, Step: metric.Step, Value: metric.Value,
+					Label: key + " · step " + strconv.FormatInt(metric.Step, 10) +
+						" · " + formatMetricValue(metric.Value),
+				})
 			}
 		}
 		series.Points = strings.Join(points, " ")

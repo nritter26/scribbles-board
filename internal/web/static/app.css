@@ -1373,7 +1373,15 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(3px); 
 }
 
 .mlflow-chart-dot {
-  stroke: none;
+  stroke: var(--bg);
+  stroke-width: 1;
+  transition: stroke-width 0.12s ease, r 0.12s ease;
+}
+
+.mlflow-chart-dot:hover {
+  r: 4.2;
+  stroke: var(--text);
+  stroke-width: 1.5;
 }
 
 .mlflow-dot-0 { fill: var(--accent); }

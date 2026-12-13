@@ -51,6 +51,9 @@ func TestBuildMLflowChartProducesAxesAndPoints(t *testing.T) {
 	if len(chart.Series[0].Dots) != 3 {
 		t.Fatalf("dots = %+v", chart.Series[0].Dots)
 	}
+	if chart.Series[0].Dots[2].Label != "loss · step 2 · 0.400" {
+		t.Fatalf("tooltip = %q", chart.Series[0].Dots[2].Label)
+	}
 	// Every plotted point must stay inside the plot area.
 	for _, series := range chart.Series {
 		for _, point := range series.Dots {
@@ -104,7 +107,7 @@ func TestMLflowChartRendersAxesAndDots(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := buf.String()
-	for _, want := range []string{"mlflow-chart-grid", "mlflow-chart-axis", "mlflow-chart-label", "Step 0", "Step 2", "<circle", "mlflow-series-1"} {
+	for _, want := range []string{"mlflow-chart-grid", "mlflow-chart-axis", "mlflow-chart-label", "Step 0", "Step 2", "<circle", "<title>loss · step 2 · 0.400</title>", "mlflow-series-1"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("chart output missing %q", want)
 		}
