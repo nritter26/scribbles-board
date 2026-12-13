@@ -81,6 +81,54 @@ func (c *Client) Query(ctx context.Context, expr string) ([]Sample, error) {
 	return samples, nil
 }
 
+// RangeQuery runs a query_range and flattens the returned values in time
+// order. Use it for one series at a time, such as a single GPU's history.
+func (c *Client) RangeQuery(ctx context.Context, expr string, start, end time.Time, step time.Duration) ([]Sample, error) {
+	if c == nil || c.BaseURL == "" {
+		return nil, fmt.Errorf("prometheus is not configured")
+	}
+	endpoint := c.BaseURL + "/api/v1/query_range?query=" + url.QueryEscape(expr) +
+		"&start=" + strconv.FormatInt(start.Unix(), 10) +
+		"&end=" + strconv.FormatInt(end.Unix(), 10) +
+		"&step=" + strconv.FormatInt(int64(step.Seconds()), 10)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Status string `json:"status"`
+		Error  string `json:"error"`
+		Data   struct {
+			Result []struct {
+				Metric map[string]string `json:"metric"`
+				Values [][]any           `json:"values"`
+			} `json:"result"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, fmt.Errorf("decode prometheus range response: %w", err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 || out.Status != "success" {
+		return nil, fmt.Errorf("prometheus range query failed: %s", out.Error)
+	}
+	samples := make([]Sample, 0, len(out.Data.Result))
+	for _, r := range out.Data.Result {
+		for _, pair := range r.Values {
+			v, ok := parseValue(pair)
+			if !ok {
+				continue
+			}
+			samples = append(samples, Sample{Labels: r.Metric, Value: v})
+		}
+	}
+	return samples, nil
+}
+
 // Scalar returns the first sample value. ok is false when the query returned
 // no series, which is normal for an absent exporter.
 func (c *Client) Scalar(ctx context.Context, expr string) (value float64, ok bool, err error) {

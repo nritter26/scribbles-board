@@ -327,6 +327,8 @@ func (s *Server) routes() {
 	s.ui("GET /models", s.handleModels)
 	s.ui("GET /operations", s.handleOperations)
 	s.ui("GET /cluster", s.handleCluster)
+	s.ui("GET /gpus", s.handleGPUs)
+	s.ui("GET /efficiency", s.handleEfficiency)
 	s.ui("GET /mlflow", s.handleMLflow)
 	s.ui("GET /logs", s.handleLogs)
 	s.ui("GET /notifications", s.handleNotifications)

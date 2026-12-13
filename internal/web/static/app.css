@@ -1,5 +1,24 @@
 /* Moscovy — white / black / red, dark-first. Theme variables are injected by
    the server; the defaults below match the Midnight theme. */
+
+/* Söhne is a licensed Klim typeface and is not redistributed with the Board.
+   The UI stack resolves an installed copy (desktop, or a licensed webfont
+   dropped into static/fonts/ as soehne-*.woff2) and otherwise falls back to
+   the bundled fonts below. */
+@font-face {
+  font-family: "Söhne";
+  src: local("Söhne Buch"), local("Söhne"), local("Soehne Buch"), local("Soehne");
+  font-style: normal;
+  font-weight: 300 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Söhne";
+  src: local("Söhne Kräftig"), local("Söhne Halbfett"), local("Soehne Kraeftig");
+  font-style: normal;
+  font-weight: 600 900;
+  font-display: swap;
+}
 @font-face {
   font-family: "JetBrainsMono Nerd Font";
   src: url("/static/fonts/JetBrainsMonoNerdFont-Regular.ttf") format("truetype");
@@ -35,7 +54,7 @@
   --radius: 12px;
   --radius-sm: 8px;
   --shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
-  --sans: "JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --sans: "Söhne", "Söhne Buch", "Soehne", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: "JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
 }
 
@@ -834,6 +853,63 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(3px); 
 .check-warn .check-state { color: #fbbf24; }
 .check-danger .check-state { color: #ff5d73; }
 .check-unknown .check-state { color: var(--muted); }
+.check-group > summary { cursor: pointer; list-style: none; margin-bottom: 0; }
+.check-group > summary::-webkit-details-marker { display: none; }
+.check-group[open] > summary { margin-bottom: 0.8rem; }
+
+/* ---------- node dashboards ---------- */
+.status-legend { display: flex; flex-wrap: wrap; gap: 1rem; margin: 0 0 0.9rem; color: var(--muted); font-size: 0.75rem; }
+.status-legend span { display: inline-flex; align-items: center; gap: 0.4rem; }
+.status-light {
+  width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto;
+  display: inline-block; background: var(--muted);
+}
+.status-available { background: #3ddc97; box-shadow: 0 0 8px color-mix(in srgb, #3ddc97 70%, transparent); }
+.status-busy { background: #f5c451; box-shadow: 0 0 8px color-mix(in srgb, #f5c451 70%, transparent); }
+.status-offline { background: #e5374b; box-shadow: 0 0 8px color-mix(in srgb, #e5374b 70%, transparent); }
+.status-unknown { background: var(--muted); opacity: 0.6; }
+.node-grid { display: flex; flex-direction: column; gap: 0.7rem; margin-bottom: 1rem; }
+.node-card { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); overflow: hidden; }
+.node-card.node-busy { border-left: 3px solid #f5c451; }
+.node-card.node-offline { border-left: 3px solid #e5374b; }
+.node-card.node-available { border-left: 3px solid #3ddc97; }
+.node-card.node-unknown { border-left: 3px solid var(--border); }
+.node-summary { display: flex; align-items: center; gap: 0.6rem; padding: 0.65rem 0.85rem; cursor: pointer; list-style: none; flex-wrap: wrap; }
+.node-summary::-webkit-details-marker { display: none; }
+.node-summary:hover { background: var(--surface2); }
+.node-name { font-weight: 650; }
+.node-tag { font-size: 0.7rem; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 0.05rem 0.45rem; }
+.node-mini { display: flex; gap: 0.9rem; margin-left: auto; color: var(--muted); font-size: 0.72rem; flex-wrap: wrap; }
+.node-mini b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.node-chevron { transition: transform 0.15s ease; color: var(--muted); }
+.node-card[open] .node-chevron { transform: rotate(180deg); }
+.node-body { padding: 0 0.85rem 0.85rem; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 0.8rem; padding-top: 0.8rem; }
+.gauge-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.7rem 1rem; }
+.gauge { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
+.gauge-head { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.75rem; color: var(--muted); }
+.gauge-head b { color: var(--text); font-variant-numeric: tabular-nums; font-weight: 600; }
+.gauge-meta { font-size: 0.68rem; color: var(--muted); overflow-wrap: anywhere; }
+.gauge-track { display: block; height: 8px; border-radius: 999px; background: var(--surface2); border: 1px solid var(--border); overflow: hidden; }
+.gauge-fill { display: block; height: 100%; border-radius: 999px; background: #3ddc97; transition: width 0.3s ease; }
+.gauge-fill.tone-warn { background: #f5c451; }
+.gauge-fill.tone-danger { background: #e5374b; }
+.gauge-fill.tone-ok { background: #3ddc97; }
+.inline-gauge { display: flex; align-items: center; gap: 0.45rem; white-space: nowrap; }
+.inline-gauge .gauge-track { width: 70px; flex: 0 0 auto; }
+.tone-text-warn { color: #f5c451; }
+.tone-text-danger { color: #ff6b81; }
+.tone-text-ok { color: #4ade80; }
+.node-jobs { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.tag { font-size: 0.7rem; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 0.1rem 0.5rem; }
+.tag:hover { color: var(--accent2); border-color: var(--accent2); }
+
+/* ---------- GPU and efficiency pages ---------- */
+.stat-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.8rem 1.2rem; margin: 0 0 1rem; padding: 0.8rem 0.9rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.gpu-card { display: flex; flex-direction: column; gap: 0.75rem; }
+.gpu-gauges { grid-template-columns: 1fr; }
+.gpu-history { display: flex; flex-direction: column; gap: 0.3rem; }
+.sparkline { width: 100%; height: 44px; color: var(--accent2); }
+.gpu-jobs { display: flex; flex-direction: column; gap: 0.35rem; }
 .artifact-list { display: flex; flex-direction: column; gap: 0.35rem; padding: 0; margin: 0; list-style: none; }
 .artifact-list li { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
 .log-filter { display: flex; gap: 0.75rem; align-items: flex-end; flex-wrap: wrap; }

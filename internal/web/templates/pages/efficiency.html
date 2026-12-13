@@ -1,0 +1,84 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div>
+    <div class="crumbs"><a href="/">Projects</a> / <span>Operations</span></div>
+    <h1>Resource efficiency</h1>
+    <p class="muted">Per-node utilisation and per-run throughput. Figures come from Prometheus ({{.Window}}) and from metric snapshots reported by Scribbles.</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn ghost" href="/cluster">Cluster</a>
+    <a class="btn ghost" href="/gpus">GPUs</a>
+    <a class="btn ghost" href="/runs">Runs</a>
+  </div>
+</div>
+
+{{if .Error}}<div class="flash error">{{.Error}}</div>{{end}}
+
+<div class="stat-strip">
+  <div class="op-stat"><span class="op-stat-label">Average CPU</span><span>{{if .AvgCPU}}{{.AvgCPU}}{{else}}—{{end}}</span></div>
+  <div class="op-stat"><span class="op-stat-label">Average GPU</span><span>{{if .AvgGPU}}{{.AvgGPU}}{{else}}—{{end}}</span></div>
+  <div class="op-stat"><span class="op-stat-label">Mean throughput</span><span>{{if .AvgThroughput}}{{.AvgThroughput}}{{else}}—{{end}}</span></div>
+  <div class="op-stat"><span class="op-stat-label">Best throughput</span><span>{{if .BestThroughput}}{{.BestThroughput}}{{else}}—{{end}}</span></div>
+</div>
+
+<section class="panel">
+  <div class="panel-head"><h2>Utilisation per node</h2><span class="pill">{{len .Nodes}} nodes</span></div>
+  {{if .Nodes}}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Node</th><th>CPU</th><th>RAM</th><th>GPU</th></tr></thead>
+      <tbody>
+      {{range .Nodes}}
+      <tr>
+        <td><code>{{.Name}}</code>{{if .GPUs}} <span class="muted small">{{.GPUs}} GPU{{if ne .GPUs 1}}s{{end}}</span>{{end}}</td>
+        <td>
+          <div class="inline-gauge"><span class="gauge-track"><span class="gauge-fill tone-{{.CPU.Tone}}" style="width:{{printf "%.1f" .CPU.Percent}}%"></span></span>{{if .CPU.HasValue}}{{.CPU.Display}}{{else}}—{{end}}</div>
+        </td>
+        <td>
+          <div class="inline-gauge"><span class="gauge-track"><span class="gauge-fill tone-{{.RAM.Tone}}" style="width:{{printf "%.1f" .RAM.Percent}}%"></span></span>{{if .RAM.HasValue}}{{.RAM.Display}}{{else}}—{{end}}</div>
+        </td>
+        <td>
+          <div class="inline-gauge"><span class="gauge-track"><span class="gauge-fill tone-{{.GPU.Tone}}" style="width:{{printf "%.1f" .GPU.Percent}}%"></span></span>{{if .GPU.HasValue}}{{.GPU.Display}}{{else}}—{{end}}</div>
+        </td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <p class="muted">No host metrics available.</p>
+  {{end}}
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>Runs</h2><span class="pill">{{len .Jobs}} finished</span></div>
+  {{if .Jobs}}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Run</th><th>Worker</th><th>Hardware</th><th>Duration</th><th>Epochs</th><th>Throughput</th><th>GPU</th><th>CPU</th><th>Per watt</th><th>Status</th></tr></thead>
+      <tbody>
+      {{range .Jobs}}
+      <tr>
+        <td><a href="{{.Job.URL}}">{{.Job.Key}}</a> <span class="muted small">{{.Job.Title}}</span></td>
+        <td>{{if .Job.Job.WorkerID}}{{.Job.Job.WorkerID}}{{else}}—{{end}}</td>
+        <td>{{if .Job.Snapshot}}{{with .Job.Snapshot.Hardware}}{{.}}{{else}}—{{end}}{{else}}—{{end}}</td>
+        <td>{{.Duration}}</td>
+        <td>{{.Epochs}}</td>
+        <td>{{.Throughput}}</td>
+        <td>{{.GPU}}</td>
+        <td>{{.CPU}}</td>
+        <td>{{.PerWatt}}</td>
+        <td><span class="job-status {{lower .Job.Job.LastStatus}}">{{.Job.Job.LastStatus}}</span></td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+  <p class="muted small">Throughput is read from samples-per-second metrics, or derived when a sample count is present; GPU utilisation falls back to Prometheus only when the worker id matches an exporter node. Missing figures stay blank rather than being estimated.</p>
+  {{else}}
+  <p class="muted">No finished runs with a snapshot yet.</p>
+  {{end}}
+</section>
+{{end}}
+{{end}}

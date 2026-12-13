@@ -40,22 +40,36 @@
 
     {{if .AI}}
     <div class="side-section">
-      <div class="side-heading"><span>AI stack</span></div>
+      <div class="side-heading"><span>Infrastructure</span></div>
+      <div class="side-list">
+        <a class="nav-item {{if eq .Path "/cluster"}}active{{end}}" href="/cluster"><span class="nav-icon">▦</span> Hosts</a>
+        <a class="nav-item {{if eq .Path "/gpus"}}active{{end}}" href="/gpus"><span class="nav-icon">◈</span> GPUs</a>
+        <a class="nav-item {{if eq .Path "/fleet"}}active{{end}}" href="/fleet"><span class="nav-icon">▥</span> Pull workers</a>
+      </div>
+    </div>
+
+    <div class="side-section">
+      <div class="side-heading"><span>Compute</span></div>
       <div class="side-list">
         <a class="nav-item {{if eq .Path "/runs"}}active{{end}}" href="/runs"><span class="nav-icon">▤</span> Runs</a>
         <a class="nav-item {{if eq .Path "/compare"}}active{{end}}" href="/compare"><span class="nav-icon">⇄</span> Compare</a>
-        <a class="nav-item {{if eq .Path "/fleet"}}active{{end}}" href="/fleet"><span class="nav-icon">▦</span> Fleet</a>
-        <a class="nav-item {{if eq .Path "/models"}}active{{end}}" href="/models"><span class="nav-icon">◍</span> Models</a>
+        <a class="nav-item {{if eq .Path "/operations"}}active{{end}}" href="/operations"><span class="nav-icon">⌁</span> Operations</a>
+      </div>
+    </div>
+
+    <div class="side-section">
+      <div class="side-heading"><span>AI Platform</span></div>
+      <div class="side-list">
+        <a class="nav-item {{if eq .Path "/mlflow"}}active{{end}}" href="/mlflow"><span class="nav-icon">◍</span> MLflow</a>
+        <a class="nav-item {{if eq .Path "/models"}}active{{end}}" href="/models"><span class="nav-icon">◇</span> Models</a>
       </div>
     </div>
 
     <div class="side-section">
       <div class="side-heading"><span>Operations</span></div>
       <div class="side-list">
-        <a class="nav-item {{if eq .Path "/operations"}}active{{end}}" href="/operations"><span class="nav-icon">⌁</span> Operations</a>
-        <a class="nav-item {{if eq .Path "/cluster"}}active{{end}}" href="/cluster"><span class="nav-icon">▦</span> Cluster</a>
-        <a class="nav-item {{if eq .Path "/mlflow"}}active{{end}}" href="/mlflow"><span class="nav-icon">◍</span> MLflow</a>
         <a class="nav-item {{if eq .Path "/logs"}}active{{end}}" href="/logs"><span class="nav-icon">☰</span> Logs</a>
+        <a class="nav-item {{if eq .Path "/efficiency"}}active{{end}}" href="/efficiency"><span class="nav-icon">▱</span> Efficiency</a>
         <a class="nav-item {{if eq .Path "/notifications"}}active{{end}}" href="/notifications"><span class="nav-icon">◔</span> Notifications</a>
       </div>
     </div>

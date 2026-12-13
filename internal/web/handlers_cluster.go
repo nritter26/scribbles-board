@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"scribbles/internal/prometheus"
+	"scribbles/internal/store"
 )
 
 // ClusterCheck is one dashboard check derived from cluster-dashboard.md.
@@ -40,7 +42,7 @@ type ClusterGroup struct {
 type ClusterView struct {
 	Checks        []ClusterCheck
 	Groups        []ClusterGroup
-	Nodes         []prometheus.Sample
+	NodeCards     []ClusterNode
 	GPUs          []prometheus.Sample
 	AndroidBatt   float64
 	AndroidBattOK bool
@@ -119,7 +121,7 @@ func clusterChecks() []ClusterCheck {
 	}
 }
 
-// handleCluster renders the minimal cluster dashboard.
+// handleCluster renders the node dashboards and the minimal cluster checks.
 func (s *Server) handleCluster(w http.ResponseWriter, r *http.Request) {
 	if !s.aiReady(w, r) {
 		return
@@ -146,29 +148,41 @@ func (s *Server) handleCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	for i := range view.Checks {
-		check := &view.Checks[i]
-		queryCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		value, ok, err := client.Scalar(queryCtx, check.Expr)
-		cancel()
-		if err != nil {
-			check.State = "unknown"
-			check.Error = err.Error()
-			continue
-		}
-		if !ok {
-			check.State = "unknown"
-			check.Display = "no data"
-			continue
-		}
-		check.Value, check.HasValue = value, true
-		check.Display = formatCheckValue(value, check.Unit)
-		check.State = checkState(*check)
+	workers, _ := s.store.ListWorkers(ctx)
+	running, _ := s.store.ListJobs(ctx, store.JobFilter{Status: "RUNNING", Limit: 100})
+	nodeCards, nodeErr := collectNodes(ctx, client, workers, running)
+	view.NodeCards = nodeCards
+	if nodeErr != nil {
+		view.Error = "Some node metrics are unavailable: " + nodeErr.Error()
 	}
 
-	nodesCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	view.Nodes, _ = client.Query(nodesCtx, `kube_node_status_condition{condition="Ready",status="true"} == 1`)
-	cancel()
+	var wg sync.WaitGroup
+	for i := range view.Checks {
+		i := i
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			check := &view.Checks[i]
+			queryCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			value, ok, err := client.Scalar(queryCtx, check.Expr)
+			cancel()
+			if err != nil {
+				check.State = "unknown"
+				check.Error = err.Error()
+				return
+			}
+			if !ok {
+				check.State = "unknown"
+				check.Display = "no data"
+				return
+			}
+			check.Value, check.HasValue = value, true
+			check.Display = formatCheckValue(value, check.Unit)
+			check.State = checkState(*check)
+		}()
+	}
+	wg.Wait()
+
 	gpuCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	view.GPUs, _ = client.Query(gpuCtx, `nvidia_smi_utilization_gpu_ratio * 100`)
 	cancel()

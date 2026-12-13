@@ -2,11 +2,13 @@
 {{with .Data}}
 <div class="page-head">
   <div>
-    <div class="crumbs"><a href="/">Projects</a> / <span>Operations</span></div>
+    <div class="crumbs"><a href="/">Projects</a> / <span>Infrastructure</span></div>
     <h1>Cluster</h1>
-    <p class="muted">Minimal cluster checks derived from <code>cluster-dashboard.md</code>: fleet reachability, the MPC host, GPUs, Kubernetes health and the Android edge worker.</p>
+    <p class="muted">Per-node dashboards with bar gauges and status lights, plus the minimal cluster checks derived from <code>cluster-dashboard.md</code>.</p>
   </div>
   <div class="head-actions">
+    <a class="btn ghost" href="/gpus">GPUs</a>
+    <a class="btn ghost" href="/efficiency">Efficiency</a>
     <a class="btn ghost" href="/fleet">Worker fleet</a>
     {{if .GrafanaURL}}<a class="btn ghost" href="{{.GrafanaURL}}" target="_blank" rel="noopener noreferrer">Grafana ↗</a>{{end}}
   </div>
@@ -14,9 +16,105 @@
 
 {{if .Error}}<div class="flash error">{{.Error}}</div>{{end}}
 
+<div class="status-legend">
+  <span><i class="status-light status-available"></i> Available</span>
+  <span><i class="status-light status-busy"></i> Busy</span>
+  <span><i class="status-light status-offline"></i> Offline</span>
+  <span><i class="status-light status-unknown"></i> No metrics</span>
+</div>
+
+{{if .NodeCards}}
+<div class="node-grid">
+  {{range .NodeCards}}
+  <details class="node-card node-{{.Status}}" {{if .Open}}open{{end}}>
+    <summary class="node-summary">
+      <span class="status-light status-{{.Status}}" title="{{.StatusLabel}}" aria-label="{{.StatusLabel}}"></span>
+      <span class="node-name">{{.Name}}</span>
+      <span class="node-tag">{{.StatusLabel}}</span>
+      <span class="node-mini">
+        <span>CPU <b>{{if .CPU.HasValue}}{{.CPU.Display}}{{else}}—{{end}}</b></span>
+        <span>RAM <b>{{if .RAM.HasValue}}{{.RAM.Display}}{{else}}—{{end}}</b></span>
+        {{if .GPUs}}<span>GPU <b>{{(index .GPUs 0).Util.Display}}</b></span>{{end}}
+        {{if .Jobs}}<span>{{len .Jobs}} job{{if ne (len .Jobs) 1}}s{{end}}</span>{{end}}
+      </span>
+      <span class="node-chevron" aria-hidden="true">▾</span>
+    </summary>
+    <div class="node-body">
+      {{if .HasMetrics}}
+      <div class="gauge-grid">
+        <div class="gauge">
+          <div class="gauge-head"><span>CPU</span><b>{{.CPU.Display}}</b></div>
+          <div class="gauge-track"><span class="gauge-fill tone-{{.CPU.Tone}}" style="width:{{printf "%.1f" .CPU.Percent}}%"></span></div>
+        </div>
+        <div class="gauge">
+          <div class="gauge-head"><span>RAM</span><b>{{if .RAM.HasValue}}{{.RAM.Display}}{{else}}—{{end}}</b></div>
+          <div class="gauge-track"><span class="gauge-fill tone-{{.RAM.Tone}}" style="width:{{printf "%.1f" .RAM.Percent}}%"></span></div>
+        </div>
+        <div class="gauge">
+          <div class="gauge-head"><span>Filesystem</span><b>{{if .Disk.HasValue}}{{.Disk.Display}}{{else}}—{{end}}</b></div>
+          <div class="gauge-track"><span class="gauge-fill tone-{{.Disk.Tone}}" style="width:{{printf "%.1f" .Disk.Percent}}%"></span></div>
+        </div>
+        <div class="gauge">
+          <div class="gauge-head"><span>Network</span><b>{{if .NetRX}}{{.NetRX}} ↓{{end}}</b></div>
+          <div class="gauge-meta">{{if .NetTX}}↑ {{.NetTX}}{{else}}no counters{{end}}</div>
+        </div>
+        <div class="gauge">
+          <div class="gauge-head"><span>Load (1m)</span><b>{{if .Load}}{{.Load}}{{else}}—{{end}}</b></div>
+          <div class="gauge-meta">{{if .Job}}{{.Job}}{{else}}{{.Name}}{{end}}</div>
+        </div>
+      </div>
+      {{else}}
+      <p class="muted small">No host metrics reported for this node{{if .KubeKnown}} (Kubernetes state is known){{end}}.</p>
+      {{end}}
+
+      {{if .GPUs}}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>GPU</th><th>Arch</th><th>Utilisation</th><th>VRAM</th><th>Temp</th><th>Power</th></tr></thead>
+          <tbody>
+          {{range .GPUs}}
+          <tr>
+            <td>{{.Name}}{{if .UUID}} <span class="muted small">{{.UUID}}</span>{{end}}</td>
+            <td>{{.Arch}}{{if .CUDA}} <span class="muted small">{{.CUDA}}</span>{{end}}</td>
+            <td>
+              <div class="inline-gauge"><span class="gauge-track"><span class="gauge-fill tone-{{.Util.Tone}}" style="width:{{printf "%.1f" .Util.Percent}}%"></span></span>{{.Util.Display}}</div>
+            </td>
+            <td>
+              <div class="inline-gauge"><span class="gauge-track"><span class="gauge-fill tone-{{.VRAM.Tone}}" style="width:{{printf "%.1f" .VRAM.Percent}}%"></span></span>{{.VRAM.Display}}</div>
+            </td>
+            <td><span class="tone-text-{{.Temp.Tone}}">{{.Temp.Display}}</span></td>
+            <td>{{if .Power}}{{.Power}}{{else}}—{{end}}</td>
+          </tr>
+          {{end}}
+          </tbody>
+        </table>
+      </div>
+      {{end}}
+
+      {{if .Jobs}}
+      <div class="node-jobs">
+        {{range .Jobs}}
+        <a class="tag" href="{{.URL}}">{{.Key}} · {{.Title}}</a>
+        {{end}}
+      </div>
+      {{end}}
+    </div>
+  </details>
+  {{end}}
+</div>
+{{else}}
+<div class="empty-state">
+  <h2>No nodes reported</h2>
+  <p class="muted">Nodes appear from the Vector host exporter, the NVIDIA exporter, Kubernetes or the Scribbles worker fleet.</p>
+</div>
+{{end}}
+
 {{range .Groups}}
-<section class="panel">
-  <div class="panel-head"><h2>{{.Name}}</h2><span class="pill">{{len .Checks}} checks</span></div>
+<details class="panel check-group">
+  <summary class="panel-head">
+    <h2>{{.Name}}</h2>
+    <span class="pill">{{len .Checks}} checks</span>
+  </summary>
   <div class="check-grid">
     {{range .Checks}}
     <article class="check-card check-{{.State}}" title="{{.Description}}">
@@ -30,50 +128,14 @@
     </article>
     {{end}}
   </div>
-</section>
+</details>
 {{end}}
-
-<section class="panel">
-  <div class="panel-head"><h2>Ready nodes</h2><span class="pill">{{len .Nodes}} nodes</span></div>
-  {{if .Nodes}}
-  <div class="table-wrap">
-  <table class="data-table">
-    <thead><tr><th>Node</th><th>Ready</th></tr></thead>
-    <tbody>{{range .Nodes}}<tr><td><code>{{index .Labels "node"}}</code></td><td>yes</td></tr>{{end}}</tbody>
-  </table>
-  </div>
-  {{else}}
-  <p class="muted">No Ready nodes reported{{if .Error}} (Prometheus unavailable){{end}}.</p>
-  {{end}}
-</section>
-
-<section class="panel">
-  <div class="panel-head"><h2>GPUs</h2><span class="pill">{{len .GPUs}} devices</span></div>
-  {{if .GPUs}}
-  <div class="table-wrap">
-  <table class="data-table">
-    <thead><tr><th>GPU</th><th>Model</th><th>Utilisation</th></tr></thead>
-    <tbody>
-    {{range .GPUs}}
-    <tr>
-      <td><code>{{with index .Labels "gpu"}}{{.}}{{else}}—{{end}}</code></td>
-      <td>{{with index .Labels "modelName"}}{{.}}{{else}}—{{end}}</td>
-      <td>{{printf "%.1f%%" .Value}}</td>
-    </tr>
-    {{end}}
-    </tbody>
-  </table>
-  </div>
-  {{else}}
-  <p class="muted">No GPU exporter series{{if .Error}} (Prometheus unavailable){{end}}.</p>
-  {{end}}
-</section>
 
 <section class="panel">
   <div class="panel-head"><h2>Android edge worker</h2></div>
   <p class="muted">Battery: {{if .AndroidBattOK}}{{printf "%.0f%%" .AndroidBatt}}{{else}}no data{{end}}</p>
 </section>
 
-<p class="muted small">Source: the Grafana dashboard JSON in <code>cluster-dashboard.md</code>. This page keeps the checks, not the full {{.PanelSource}}-panel dashboard; use Grafana for curves and history.</p>
+<p class="muted small">Source: the Grafana dashboard JSON in <code>cluster-dashboard.md</code>. This page keeps the checks and node gauges, not the full {{.PanelSource}}-panel dashboard; use Grafana for long-range curves.</p>
 {{end}}
 {{end}}

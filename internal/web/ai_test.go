@@ -154,8 +154,8 @@ func TestAIPagesRender(t *testing.T) {
 					t.Errorf("rendered %s is missing %q", tc.page, want)
 				}
 			}
-			if tc.page != "item" && !strings.Contains(body, "AI stack") {
-				t.Errorf("sidebar AI section missing on %s", tc.page)
+			if tc.page != "item" && !strings.Contains(body, "Infrastructure") {
+				t.Errorf("sidebar infrastructure section missing on %s", tc.page)
 			}
 		})
 	}

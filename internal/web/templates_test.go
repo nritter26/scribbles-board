@@ -26,6 +26,52 @@ func TestStaticAssetsAreEmbedded(t *testing.T) {
 	}
 }
 
+func TestInfrastructurePagesRender(t *testing.T) {
+	s, err := New(config.Config{
+		DBPath:  filepath.Join(t.TempDir(), "board.db"),
+		DataDir: t.TempDir(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	gauge := Gauge{Label: "CPU", Value: 42, HasValue: true, Display: "42.0%", Percent: 42, Tone: "ok"}
+	base := PageData{Title: "test", Path: "/cluster", CSRF: "token", Now: "today"}
+	cases := []struct {
+		page string
+		data any
+	}{
+		{"cluster", ClusterView{NodeCards: []ClusterNode{{
+			Name: "mallard-server", Status: "busy", StatusLabel: "Busy", HasMetrics: true,
+			CPU: gauge, RAM: gauge, Disk: gauge, Load: "1.2",
+			GPUs: []NodeGPU{{Name: "GTX 1650 SUPER", Arch: "Turing", Util: gauge, VRAM: gauge, Temp: gauge, Power: "60 W"}},
+		}}}},
+		{"gpus", GPUSView{Devices: []GPUDevice{{Name: "GTX 1650 SUPER", UUID: "GPU-1", Arch: "Turing", Node: "mallard-server", Util: gauge, VRAM: gauge, Temp: gauge, Spark: "0,26 100,2"}}, Profiles: gpuProfiles()}},
+		{"efficiency", EfficiencyView{Nodes: []NodeEfficiency{{Name: "mallard-server", CPU: gauge, RAM: gauge, GPU: gauge}}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.page, func(t *testing.T) {
+			tmpl, ok := s.pages[tc.page]
+			if !ok {
+				t.Fatalf("missing template %q", tc.page)
+			}
+			pd := base
+			pd.Data = tc.data
+			var buf bytes.Buffer
+			if err := tmpl.ExecuteTemplate(&buf, "layout.html", pd); err != nil {
+				t.Fatal(err)
+			}
+			if buf.Len() == 0 {
+				t.Fatal("empty page")
+			}
+			if strings.Contains(buf.String(), "ZgotmplZ") {
+				t.Fatal("template sanitised a style or attribute value")
+			}
+		})
+	}
+}
+
 func TestProjectTemplatesRenderGitHubAndLinks(t *testing.T) {
 	s, err := New(config.Config{
 		DBPath:  filepath.Join(t.TempDir(), "board.db"),

@@ -1,0 +1,102 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div>
+    <div class="crumbs"><a href="/">Projects</a> / <span>Infrastructure</span></div>
+    <h1>GPUs</h1>
+    <p class="muted">Per-card utilisation, VRAM, temperature, power and one-hour history{{if .NodeNames}} · {{len .NodeNames}} host{{if ne (len .NodeNames) 1}}s{{end}}{{end}}.</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn ghost" href="/cluster">Cluster</a>
+    <a class="btn ghost" href="/efficiency">Efficiency</a>
+    {{if .GrafanaURL}}<a class="btn ghost" href="{{.GrafanaURL}}" target="_blank" rel="noopener noreferrer">Grafana ↗</a>{{end}}
+  </div>
+</div>
+
+{{if .Error}}<div class="flash error">{{.Error}}</div>{{end}}
+
+{{if .Devices}}
+<div class="stat-strip">
+  <div class="op-stat"><span class="op-stat-label">Devices</span><span>{{len .Devices}}</span></div>
+  <div class="op-stat"><span class="op-stat-label">VRAM used</span><span>{{.UsedVRAM}} / {{.TotalVRAM}}</span></div>
+  <div class="op-stat"><span class="op-stat-label">Average utilisation</span><span>{{if .AvgUtil}}{{.AvgUtil}}{{else}}—{{end}}</span></div>
+  <div class="op-stat"><span class="op-stat-label">Power draw</span><span>{{if .TotalPower}}{{.TotalPower}}{{else}}—{{end}}</span></div>
+</div>
+
+<div class="fleet-grid">
+  {{range .Devices}}
+  <article class="panel gpu-card">
+    <div class="worker-head">
+      <span class="status-light {{if and .Util.HasValue (ge .Util.Value 10.0)}}status-busy{{else}}status-available{{end}}" aria-hidden="true"></span>
+      <h2>{{.Name}}</h2>
+      <span class="pill">{{if .Node}}{{.Node}}{{else}}{{.UUID}}{{end}}</span>
+    </div>
+    <dl class="meta-list">
+      <dt>Architecture</dt><dd>{{.Arch}}{{if .CUDA}} · {{.CUDA}}{{end}}</dd>
+      <dt>UUID</dt><dd><code>{{.UUID}}</code></dd>
+      {{if .Driver}}<dt>Driver</dt><dd>{{.Driver}}</dd>{{end}}
+      <dt>Power</dt><dd>{{if .Power}}{{.Power}}{{if .PowerLimit}} / {{.PowerLimit}}{{end}}{{else}}—{{end}}</dd>
+    </dl>
+
+    <div class="gauge-grid gpu-gauges">
+      <div class="gauge">
+        <div class="gauge-head"><span>Utilisation</span><b>{{if .Util.HasValue}}{{.Util.Display}}{{else}}—{{end}}</b></div>
+        <div class="gauge-track"><span class="gauge-fill tone-{{.Util.Tone}}" style="width:{{printf "%.1f" .Util.Percent}}%"></span></div>
+      </div>
+      <div class="gauge">
+        <div class="gauge-head"><span>VRAM</span><b>{{.VRAM.Display}}</b></div>
+        <div class="gauge-track"><span class="gauge-fill tone-{{.VRAM.Tone}}" style="width:{{printf "%.1f" .VRAM.Percent}}%"></span></div>
+      </div>
+      <div class="gauge">
+        <div class="gauge-head"><span>Temperature</span><b>{{if .Temp.HasValue}}{{.Temp.Display}}{{else}}—{{end}}</b></div>
+        <div class="gauge-track"><span class="gauge-fill tone-{{.Temp.Tone}}" style="width:{{printf "%.1f" .Temp.Percent}}%"></span></div>
+      </div>
+    </div>
+
+    <div class="gpu-history">
+      <span class="op-stat-label">Last hour</span>
+      {{if .Spark}}
+      <svg class="sparkline" viewBox="0 0 100 28" preserveAspectRatio="none" role="img" aria-label="GPU utilisation history">
+        <polyline points="{{.Spark}}" fill="none" stroke="currentColor" stroke-width="1.4" vector-effect="non-scaling-stroke"></polyline>
+      </svg>
+      {{else}}
+      <span class="muted small">no history</span>
+      {{end}}
+    </div>
+
+    <div class="gpu-jobs">
+      <span class="op-stat-label">Assigned workloads</span>
+      {{if .Jobs}}
+      <div class="node-jobs">
+        {{range .Jobs}}<a class="tag" href="{{.URL}}">{{.Key}} · {{.Title}}</a>{{end}}
+      </div>
+      {{else}}
+      <span class="muted small">none running</span>
+      {{end}}
+    </div>
+  </article>
+  {{end}}
+</div>
+{{else}}
+<div class="empty-state">
+  <h2>No GPUs reported</h2>
+  <p class="muted">The NVIDIA exporter exposes <code>nvidia_smi_*</code> series. Check the exporter on each host if cards are present.</p>
+</div>
+{{end}}
+
+<section class="panel">
+  <div class="panel-head"><h2>Capability profiles</h2><span class="pill">why a workload fits</span></div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>GPU</th><th>Architecture</th><th>VRAM</th><th>CUDA</th></tr></thead>
+      <tbody>
+      {{range .Profiles}}
+      <tr><td>{{.Name}}</td><td>{{.Arch}}</td><td>{{.VRAM}}</td><td>{{.CUDA}}</td></tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+  <p class="muted small">Live totals and temperatures come from the exporter. The nominal VRAM column is used only when a card does not report its own total.</p>
+</section>
+{{end}}
+{{end}}
