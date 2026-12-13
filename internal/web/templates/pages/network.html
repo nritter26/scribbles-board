@@ -1,0 +1,35 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div>
+    <div class="crumbs"><a href="/">Projects</a> / <span>Infrastructure</span></div>
+    <h1>Network</h1>
+    <p class="muted">Per-host throughput and error rates from the Vector host exporter. Values are five-minute rates.</p>
+  </div>
+  <div class="head-actions"><a class="btn ghost" href="/cluster">▦ Hosts</a></div>
+</div>
+
+{{if .Error}}<div class="panel alert">{{.Error}}</div>{{end}}
+
+{{if .Nodes}}
+<div class="table-wrap">
+<table class="data-table">
+  <thead><tr><th>Host</th><th>Receive</th><th>Transmit</th><th>RX errors</th><th>TX errors</th></tr></thead>
+  <tbody>
+  {{range .Nodes}}
+  <tr>
+    <td><a href="/cluster">{{.Name}}</a></td>
+    <td>{{if .RX}}{{.RX}}{{else}}—{{end}}</td>
+    <td>{{if .TX}}{{.TX}}{{else}}—{{end}}</td>
+    <td class="{{if .HasErrors}}tone-bad{{end}}">{{if .RXErrors}}{{.RXErrors}}{{else}}—{{end}}</td>
+    <td class="{{if .HasErrors}}tone-bad{{end}}">{{if .TXErrors}}{{.TXErrors}}{{else}}—{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else if not .Error}}
+<div class="empty-state"><h2>No network metrics</h2><p class="muted">The Vector host exporter did not report <code>host_network_*</code> counters.</p></div>
+{{end}}
+{{end}}
+{{end}}

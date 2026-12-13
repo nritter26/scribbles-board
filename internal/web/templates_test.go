@@ -49,6 +49,8 @@ func TestInfrastructurePagesRender(t *testing.T) {
 		}}}},
 		{"gpus", GPUSView{Devices: []GPUDevice{{Name: "GTX 1650 SUPER", UUID: "GPU-1", Arch: "Turing", Node: "mallard-server", Util: gauge, VRAM: gauge, Temp: gauge, Spark: "0,26 100,2"}}, Profiles: gpuProfiles()}},
 		{"efficiency", EfficiencyView{Nodes: []NodeEfficiency{{Name: "mallard-server", CPU: gauge, RAM: gauge, GPU: gauge}}}},
+		{"storage", StorageView{Kind: "local", Models: 2, Datasets: 3, Nodes: []StorageNode{{Name: "mallard-server", Used: gauge, Read: "1.2 MiB/s", Written: "300 KiB/s"}}}},
+		{"network", NetworkView{Nodes: []NetworkNode{{Name: "mallard-server", RX: "1.2 MiB/s", TX: "300 KiB/s", RXErrors: "0/s", HasErrors: true}}}},
 		{"fleet", FleetView{Workers: []store.Worker{{ID: "mallard-server2", Online: true, JobSlots: 2}},
 			Alloc: map[string][]store.JobRow{"mallard-server2": {{Key: "ML-9", Title: "MNIST", URL: "/items/9", Job: store.JobInfo{ScribblesJobID: 9, LastStatus: "RUNNING", WorkerID: "mallard-server2"}}}}}},
 		{"runs", RunsView{HasActive: true, Runs: []store.JobRow{{Key: "ML-9", Title: "MNIST", URL: "/items/9", Job: store.JobInfo{ScribblesJobID: 9, LastStatus: "RUNNING"}}}}},

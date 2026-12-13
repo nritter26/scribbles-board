@@ -333,6 +333,8 @@ func (s *Server) routes() {
 	s.ui("GET /cluster", s.handleCluster)
 	s.ui("GET /gpus", s.handleGPUs)
 	s.ui("GET /power", s.handlePower)
+	s.ui("GET /storage", s.handleStorage)
+	s.ui("GET /network", s.handleNetwork)
 	s.ui("GET /efficiency", s.handleEfficiency)
 	s.ui("GET /mlflow", s.handleMLflow)
 	s.ui("GET /logs", s.handleLogs)

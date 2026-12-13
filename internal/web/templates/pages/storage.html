@@ -1,0 +1,42 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div>
+    <div class="crumbs"><a href="/">Projects</a> / <span>Infrastructure</span></div>
+    <h1>Storage</h1>
+    <p class="muted">Filesystem pressure per host and the Board's artifact backend. Dataset sizes come from the registry.</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn ghost" href="/datasets">▤ Datasets</a>
+    <a class="btn ghost" href="/models">◇ Models</a>
+  </div>
+</div>
+
+<div class="stat-grid">
+  <div class="panel stat"><span class="muted small">Artifact backend</span><strong>{{.Kind}}</strong><span class="muted small">{{.Models}} model versions</span></div>
+  <div class="panel stat"><span class="muted small">Datasets</span><strong>{{.Datasets}}</strong><span class="muted small">{{len .Nodes}} hosts reporting filesystems</span></div>
+</div>
+
+{{if .Error}}<div class="panel alert">{{.Error}}</div>{{end}}
+
+{{if .Nodes}}
+<div class="table-wrap">
+<table class="data-table">
+  <thead><tr><th>Host</th><th>Filesystem used</th><th>Read</th><th>Write</th></tr></thead>
+  <tbody>
+  {{range .Nodes}}
+  <tr>
+    <td><a href="/cluster">{{.Name}}</a></td>
+    <td><div class="inline-gauge"><span class="gauge-track"><span class="gauge-fill tone-{{.Used.Tone}}" style="width:{{printf "%.1f" .Used.Percent}}%"></span></span>{{if .Used.HasValue}}{{.Used.Display}}{{else}}no data{{end}}</div></td>
+    <td>{{if .Read}}{{.Read}}{{else}}—{{end}}</td>
+    <td>{{if .Written}}{{.Written}}{{else}}—{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else if not .Error}}
+<div class="empty-state"><h2>No filesystem metrics</h2><p class="muted">The Vector host exporter did not report <code>host_filesystem_used_ratio</code>.</p></div>
+{{end}}
+{{end}}
+{{end}}
