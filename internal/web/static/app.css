@@ -871,6 +871,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(3px); 
   display: block;
   width: 100%;
   height: auto;
+  min-height: 180px;
   overflow: visible;
 }
 
@@ -887,6 +888,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(3px); 
 
 .mlflow-chart-line {
   vector-effect: non-scaling-stroke;
+  opacity: 1;
 }
 
 .mlflow-series-0 {
