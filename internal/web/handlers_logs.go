@@ -52,9 +52,9 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	entries, err := loki.New(s.cfg.LokiBase()).Query(
 		r.Context(),
-							 view.Query,
-						  limit,
-						  logRanges[view.Range],
+		view.Query,
+		limit,
+		logRanges[view.Range],
 	)
 	if err != nil {
 		view.Error = err.Error()

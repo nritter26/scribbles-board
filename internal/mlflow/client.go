@@ -23,10 +23,10 @@ type Client struct {
 
 // Experiment is an MLflow experiment
 type Experiment struct {
-	ID              string `json:"experiment_id"`
-	Name            string `json:"name"`
+	ID               string `json:"experiment_id"`
+	Name             string `json:"name"`
 	ArtifactLocation string `json:"artifact_location"`
-	LifecycleStage  string `json:"lifecycle_stage"`
+	LifecycleStage   string `json:"lifecycle_stage"`
 }
 
 // New builds a client with a short timeout
@@ -252,8 +252,8 @@ func (c *Client) GetMetricHistory(
 	metricKey string,
 ) ([]Metric, error) {
 	path := "/api/2.0/mlflow/metrics/get-history?run_id=" +
-	url.QueryEscape(runID) +
-	"&metric_key=" + url.QueryEscape(metricKey)
+		url.QueryEscape(runID) +
+		"&metric_key=" + url.QueryEscape(metricKey)
 
 	var out struct {
 		Metrics []Metric `json:"metrics"`

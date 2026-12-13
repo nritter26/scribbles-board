@@ -94,7 +94,6 @@ func TestUnconfiguredAndError(t *testing.T) {
 	}
 }
 
-//
 func TestSearchExperiments(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(
 		w http.ResponseWriter,
@@ -182,8 +181,8 @@ func TestGetMetricHistory(t *testing.T) {
 
 	metrics, err := New(srv.URL).GetMetricHistory(
 		t.Context(),
-						      "run-1",
-					       "loss",
+		"run-1",
+		"loss",
 	)
 	if err != nil {
 		t.Fatal(err)
