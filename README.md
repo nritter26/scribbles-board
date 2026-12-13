@@ -593,7 +593,8 @@ Features include:
 - Hyperparameters and tags.
 - Latest recorded metric values and steps.
 - Metric-history retrieval by run and metric key.
-- Training history charts rendered as SVG.
+- Training history charts rendered as SVG, with per-point hover tooltips.
+- Multi-run comparison by overlaying up to three runs on one chart.
 - Model artifact browsing and download links.
 - Direct links to the corresponding MLflow UI run.
 
@@ -611,6 +612,18 @@ Two chart groups are supported:
 | Accuracy | `accuracy`, `accuracy_test` |
 
 Metric values are retrieved from MLflow's metric-history API and plotted against their training steps.
+
+Each plotted point carries a tooltip with the metric name, step and formatted value, implemented with the SVG `<title>` element so the charts stay dependency-free. Markers are omitted above 120 points per series, and tooltips with them, to keep dense histories readable.
+
+#### Comparing runs
+
+The run detail page can overlay other runs on the same charts for side-by-side comparison, using the `overlay` query parameter:
+
+```text
+/mlflow?run=<base_run_id>&overlay=<run_id>,<run_id>
+```
+
+Up to three comparison runs are accepted; duplicate IDs and the base run are ignored. Each run gets its own series in the legend, with base-run series using plain metric names and comparison series prefixed by their run label. The two chart groups above are rendered in both the single-run and comparison views.
 
 #### Job-to-run navigation
 
