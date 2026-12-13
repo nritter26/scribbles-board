@@ -59,8 +59,15 @@ func (s *Server) handleRuns(w http.ResponseWriter, r *http.Request) {
 	}
 	groups, _ := s.store.ListGroups(ctx)
 	workers, _ := s.store.ListWorkers(ctx)
+	hasActive := false
+	for _, row := range runs {
+		switch strings.ToUpper(row.Job.LastStatus) {
+		case "QUEUED", "SUBMITTING", "RUNNING":
+			hasActive = true
+		}
+	}
 	s.render(w, r, "runs", "Runs", RunsView{
-		Runs: runs, Groups: groups, Workers: workers,
+		Runs: runs, HasActive: hasActive, Groups: groups, Workers: workers,
 		MetricKeys: store.ListRunMetrics(runs),
 		GroupID:    f.GroupID, WorkerID: f.WorkerID, Status: f.Status, Sort: sortKey,
 		AIEnabled: s.cfg.AI(),
@@ -174,6 +181,14 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 	active, _ := s.store.ListJobs(ctx, store.JobFilter{Status: "RUNNING", Limit: 100})
 	queued, _ := s.store.ListJobs(ctx, store.JobFilter{Status: "QUEUED", Limit: 100})
 	jobs := append(active, queued...)
+	alloc := map[string][]store.JobRow{}
+	for _, row := range jobs {
+		worker := row.Job.WorkerID
+		if worker == "" {
+			worker = "unclaimed"
+		}
+		alloc[worker] = append(alloc[worker], row)
+	}
 	online := 0
 	for _, w := range workers {
 		if w.Online {
@@ -181,7 +196,7 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.render(w, r, "fleet", "Fleet", FleetView{
-		Workers: workers, Jobs: jobs, Online: online,
+		Workers: workers, Alloc: alloc, Jobs: jobs, Online: online,
 		Offline: len(workers) - online, AIEnabled: s.cfg.AI(),
 	})
 }

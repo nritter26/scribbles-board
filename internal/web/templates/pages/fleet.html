@@ -20,10 +20,18 @@
     </div>
     <dl class="meta-list">
       <dt>Job slots</dt><dd>{{.JobSlots}}</dd>
+      <dt>Assigned</dt><dd>{{len (index $.Data.Alloc .ID)}} active</dd>
       <dt>Free RAM</dt><dd>{{.FreeRAMMB}} MB</dd>
       <dt>Free VRAM</dt><dd>{{.FreeVRAMMB}} MB</dd>
       <dt>Heartbeat</dt><dd>{{if .LastHeartbeat}}{{relTime (derefStr .LastHeartbeat)}}{{else}}—{{end}}</dd>
     </dl>
+    {{with index $.Data.Alloc .ID}}
+    <ul class="alloc-list">
+      {{range .}}
+      <li><a href="{{.URL}}">{{.Key}}</a> <span class="job-status {{lower .Job.LastStatus}}">{{.Job.LastStatus}}</span> <span class="muted small">{{.Title}}</span></li>
+      {{end}}
+    </ul>
+    {{end}}
   </article>
   {{end}}
 </div>

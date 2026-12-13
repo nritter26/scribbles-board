@@ -131,6 +131,11 @@
   </form>
 </details>
 
+{{if .HasActive}}
+<script>setTimeout(function () { window.location.reload(); }, 30000);</script>
+<p class="muted small">Live: this page refreshes every 30 seconds while jobs are queued or running.</p>
+{{end}}
+
 {{if .Runs}}
 <div class="table-wrap">
 <table class="data-table runs-table">

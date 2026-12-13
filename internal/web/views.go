@@ -552,6 +552,7 @@ func docParentOptions(all []store.Doc, excludeID int64) []store.Doc {
 // RunsView is the runs table payload.
 type RunsView struct {
 	Runs       []store.JobRow
+	HasActive  bool
 	Groups     []store.Group
 	Workers    []store.Worker
 	MetricKeys []string
@@ -581,6 +582,7 @@ type CompareRow struct {
 // FleetView is the worker fleet payload.
 type FleetView struct {
 	Workers   []store.Worker
+	Alloc     map[string][]store.JobRow
 	Jobs      []store.JobRow
 	Online    int
 	Offline   int
