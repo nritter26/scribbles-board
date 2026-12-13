@@ -47,6 +47,13 @@ func (s *Server) handleRuns(w http.ResponseWriter, r *http.Request) {
 		sort.SliceStable(runs, func(i, j int) bool { return runs[i].Job.WorkerID < runs[j].Job.WorkerID })
 	case "duration":
 		sort.SliceStable(runs, func(i, j int) bool { return runDuration(runs[i]) > runDuration(runs[j]) })
+	case "priority":
+		sort.SliceStable(runs, func(i, j int) bool {
+			if runs[i].Job.Priority == runs[j].Job.Priority {
+				return runs[i].Job.ScribblesJobID > runs[j].Job.ScribblesJobID
+			}
+			return runs[i].Job.Priority > runs[j].Job.Priority
+		})
 	default:
 		sortKey = "recent"
 	}
@@ -119,6 +126,29 @@ func (s *Server) handleCompare(w http.ResponseWriter, r *http.Request) {
 		Runs: selected, Rows: compareRows(selected, keys), Detail: detailRows(selected),
 		MetricKeys: keys, All: all, AIEnabled: s.cfg.AI(),
 	})
+}
+
+// formPriority reads the Board-side queue priority from the submit form.
+func formPriority(r *http.Request) int {
+	switch strings.ToLower(strings.TrimSpace(r.PostFormValue("priority"))) {
+	case "high", "urgent", "2":
+		return 2
+	case "elevated", "1":
+		return 1
+	case "low", "-1":
+		return -1
+	default:
+		return 0
+	}
+}
+
+// jsonString marshals a value, returning "{}" for anything unencodable.
+func jsonString(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return "{}"
+	}
+	return string(b)
 }
 
 func runDuration(r store.JobRow) float64 {
@@ -328,7 +358,11 @@ func (s *Server) handleJobSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.PostFormValue("save_template") != "" && raw != "" {
-		_ = s.store.SaveJobTemplate(ctx, name, raw)
+		_ = s.store.SaveJobTemplate(ctx, store.JobTemplate{
+			Name: name, Config: raw, Priority: formPriority(r),
+			Target:       normalizeExecutionTarget(r.PostFormValue("target")),
+			Requirements: jsonString(jobRequirementsForm(r)),
+		})
 	}
 	// Show the job on the board immediately; the poll loop keeps it up to date
 	// from here.
@@ -338,6 +372,11 @@ func (s *Server) handleJobSubmit(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := s.jobs.Track(ctx, job); err != nil {
 			s.logger.Printf("submit: track job #%d: %v", job.ID, err)
+		}
+		if p := formPriority(r); p != 0 {
+			if err := s.store.SetJobPriority(ctx, job.ID, p); err != nil {
+				s.logger.Printf("submit: priority job #%d: %v", job.ID, err)
+			}
 		}
 	}
 	msg := "Submitted " + name

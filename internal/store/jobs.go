@@ -27,6 +27,7 @@ type JobInfo struct {
 	GitCommit      string  `json:"git_commit"`
 	Seed           string  `json:"seed"`
 	Config         string  `json:"config"`
+	Priority       int     `json:"priority"`
 	StartedAt      *string `json:"started_at"`
 	FinishedAt     *string `json:"finished_at"`
 	LastSeq        int64   `json:"last_seq"`
@@ -91,11 +92,11 @@ type SyncState struct {
 
 const jobLinkCols = `item_id, scribbles_job_id, COALESCE(group_id,''), job_type, COALESCE(worker_id,''),
 	COALESCE(accelerator,''), attempts, last_status, retry_scheduled, COALESCE(mlflow_run_id,''),
-	COALESCE(git_commit,''), COALESCE(seed,''), COALESCE(config,'{}'), started_at, finished_at, last_seq, updated_at`
+	COALESCE(git_commit,''), COALESCE(seed,''), COALESCE(config,'{}'), started_at, finished_at, last_seq, updated_at, priority`
 
 const jobInsertCols = `item_id, scribbles_job_id, group_id, job_type, worker_id, accelerator,
 	attempts, last_status, retry_scheduled, mlflow_run_id, git_commit, seed, config, started_at,
-	finished_at, last_seq, updated_at`
+	finished_at, last_seq, updated_at, priority`
 
 func scanJobInfo(sc rowScanner) (JobInfo, error) {
 	var j JobInfo
@@ -103,7 +104,7 @@ func scanJobInfo(sc rowScanner) (JobInfo, error) {
 	var retry int
 	err := sc.Scan(&j.ItemID, &j.ScribblesJobID, &j.GroupID, &j.JobType, &j.WorkerID,
 		&j.Accelerator, &j.Attempts, &j.LastStatus, &retry, &j.MLFlowRunID,
-		&j.GitCommit, &j.Seed, &j.Config, &started, &finished, &j.LastSeq, &j.UpdatedAt)
+		&j.GitCommit, &j.Seed, &j.Config, &started, &finished, &j.LastSeq, &j.UpdatedAt, &j.Priority)
 	j.RetryScheduled = retry != 0
 	if started.Valid && started.String != "" {
 		j.StartedAt = &started.String
@@ -235,7 +236,7 @@ func (s *Store) UpsertJobCard(ctx context.Context, in JobCardInput) (Item, error
 		}
 		if _, err := s.W.ExecContext(ctx,
 			`INSERT INTO job_links(`+jobInsertCols+`)
-			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)`,
 			it.ID, in.ScribblesJobID, in.GroupID, in.JobType, in.WorkerID,
 			in.Accelerator, maxInt(in.Attempts, 1), in.LastStatus, boolInt(in.RetryScheduled),
 			in.MLFlowRunID, in.GitCommit, in.Seed, configOr(in.Config), in.StartedAt, in.FinishedAt, in.LastSeq, now); err != nil {
@@ -1044,29 +1045,84 @@ func (s *Store) LastEventSeq(ctx context.Context, jobID int64) int64 {
 
 // --- templates ------------------------------------------------------------
 
-// JobTemplate is a stored job config used by the submit form.
+// JobTemplate is a stored job config used by the submit form. Priority and
+// target are Board hints: the Scribbles API accepts the config and execution
+// target but has no priority field, so priority orders the Board's own queue.
 type JobTemplate struct {
-	Name      string `json:"name"`
-	Config    string `json:"config"`
-	UpdatedAt string `json:"updated_at"`
+	Name         string `json:"name"`
+	Config       string `json:"config"`
+	Priority     int    `json:"priority"`
+	Target       string `json:"target"`
+	Requirements string `json:"requirements"`
+	UpdatedAt    string `json:"updated_at"`
+}
+
+// PriorityLabel is the readable priority for the template and run tables.
+func (t JobTemplate) PriorityLabel() string { return PriorityLabel(t.Priority) }
+
+// PriorityLabel maps a stored priority to a readable label.
+func PriorityLabel(priority int) string {
+	switch {
+	case priority >= 2:
+		return "high"
+	case priority == 1:
+		return "elevated"
+	case priority <= -1:
+		return "low"
+	default:
+		return "normal"
+	}
 }
 
 // SaveJobTemplate stores or replaces a job config template.
-func (s *Store) SaveJobTemplate(ctx context.Context, name, config string) error {
-	name = strings.TrimSpace(name)
-	if name == "" {
+func (s *Store) SaveJobTemplate(ctx context.Context, t JobTemplate) error {
+	t.Name = strings.TrimSpace(t.Name)
+	if t.Name == "" {
 		return errors.New("template name is required")
 	}
+	if strings.TrimSpace(t.Config) == "" {
+		t.Config = "{}"
+	}
+	if strings.TrimSpace(t.Requirements) == "" {
+		t.Requirements = "{}"
+	}
 	_, err := s.W.ExecContext(ctx,
-		`INSERT INTO job_templates(name,config,updated_at) VALUES(?,?,?)
-		 ON CONFLICT(name) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at`,
-		name, config, Now())
+		`INSERT INTO job_templates(name,config,priority,target,requirements,updated_at) VALUES(?,?,?,?,?,?)
+		 ON CONFLICT(name) DO UPDATE SET config = excluded.config, priority = excluded.priority,
+		   target = excluded.target, requirements = excluded.requirements, updated_at = excluded.updated_at`,
+		t.Name, t.Config, t.Priority, t.Target, t.Requirements, Now())
 	return err
 }
 
-// ListJobTemplates returns stored templates ordered by name.
+// DeleteJobTemplate removes a saved template.
+func (s *Store) DeleteJobTemplate(ctx context.Context, name string) error {
+	res, err := s.W.ExecContext(ctx, `DELETE FROM job_templates WHERE name = ?`, strings.TrimSpace(name))
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// GetJobTemplate loads one saved template.
+func (s *Store) GetJobTemplate(ctx context.Context, name string) (JobTemplate, error) {
+	var t JobTemplate
+	err := s.R.QueryRowContext(ctx,
+		`SELECT name,config,priority,target,requirements,updated_at FROM job_templates WHERE name = ?`,
+		strings.TrimSpace(name)).
+		Scan(&t.Name, &t.Config, &t.Priority, &t.Target, &t.Requirements, &t.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return t, ErrNotFound
+	}
+	return t, err
+}
+
+// ListJobTemplates returns stored templates with the highest priority first.
 func (s *Store) ListJobTemplates(ctx context.Context) ([]JobTemplate, error) {
-	rows, err := s.R.QueryContext(ctx, `SELECT name,config,updated_at FROM job_templates ORDER BY name`)
+	rows, err := s.R.QueryContext(ctx,
+		`SELECT name,config,priority,target,requirements,updated_at FROM job_templates ORDER BY priority DESC, name`)
 	if err != nil {
 		return nil, err
 	}
@@ -1074,12 +1130,20 @@ func (s *Store) ListJobTemplates(ctx context.Context) ([]JobTemplate, error) {
 	var out []JobTemplate
 	for rows.Next() {
 		var t JobTemplate
-		if err := rows.Scan(&t.Name, &t.Config, &t.UpdatedAt); err != nil {
+		if err := rows.Scan(&t.Name, &t.Config, &t.Priority, &t.Target, &t.Requirements, &t.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
 	}
 	return out, rows.Err()
+}
+
+// SetJobPriority stores the Board-side priority for a tracked job.
+func (s *Store) SetJobPriority(ctx context.Context, scribblesJobID int64, priority int) error {
+	_, err := s.W.ExecContext(ctx,
+		`UPDATE job_links SET priority = ?, updated_at = ? WHERE scribbles_job_id = ?`,
+		priority, Now(), scribblesJobID)
+	return err
 }
 
 func maxInt(a, b int) int {

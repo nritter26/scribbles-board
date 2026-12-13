@@ -225,7 +225,8 @@ func (s *Server) loadTemplates() error {
 			}
 			return done * 100 / total
 		},
-		"lower": strings.ToLower,
+		"lower":         strings.ToLower,
+		"priorityLabel": store.PriorityLabel,
 		"jobStatuses": func() []string {
 			return jobStatuses
 		},
@@ -327,6 +328,7 @@ func (s *Server) routes() {
 	s.ui("GET /models", s.handleModels)
 	s.ui("GET /datasets", s.handleDatasets)
 	s.ui("GET /operations", s.handleOperations)
+	s.ui("GET /templates", s.handleTemplates)
 	s.ui("GET /cluster", s.handleCluster)
 	s.ui("GET /gpus", s.handleGPUs)
 	s.ui("GET /efficiency", s.handleEfficiency)
@@ -392,6 +394,9 @@ func (s *Server) routes() {
 	s.ui("POST /models/{id}/archive", s.handleModelArchive)
 	s.ui("POST /datasets", s.handleDatasetCreate)
 	s.ui("POST /datasets/{id}/delete", s.handleDatasetDelete)
+	s.ui("POST /templates", s.handleTemplateSave)
+	s.ui("POST /templates/{name}/run", s.handleTemplateRun)
+	s.ui("POST /templates/{name}/delete", s.handleTemplateDelete)
 	s.ui("POST /jobs/submit", s.handleJobSubmit)
 	s.ui("POST /jobs/sweep", s.handleJobSweep)
 	s.ui("POST /items/{id}/job/cancel", s.handleJobCancel)

@@ -1,0 +1,82 @@
+{{define "content"}}
+{{with .Data}}
+<div class="page-head">
+  <div>
+    <div class="crumbs"><a href="/">Projects</a> / <span>Compute</span></div>
+    <h1>Job templates</h1>
+    <p class="muted">Reusable configurations for the workloads this cluster runs. Priority orders the Board queue; the Scribbles API has no priority field.</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn ghost" href="/runs">▤ Runs</a>
+    <a class="btn ghost" href="/operations">⌁ Operations</a>
+  </div>
+</div>
+
+{{if .Templates}}
+<div class="template-grid">
+  {{range .Templates}}
+  <article class="panel template-card">
+    <div class="panel-head">
+      <h2>{{.Name}}</h2>
+      <span class="priority-badge p{{.Priority}}">{{.PriorityLabel}}</span>
+    </div>
+    <pre class="template-config">{{.Config}}</pre>
+    <dl class="meta-list">
+      <dt>Execution</dt><dd>{{if .Target}}{{.Target}}{{else}}scheduler default{{end}}</dd>
+      <dt>Requirements</dt><dd><code class="small">{{if .Requirements}}{{.Requirements}}{{else}}{}{{end}}</code></dd>
+      <dt>Updated</dt><dd>{{relTime .UpdatedAt}}</dd>
+    </dl>
+    <div class="row-actions">
+      <form method="post" action="/templates/{{.Name}}/run" class="inline">
+        <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+        <button class="btn small primary" type="submit">▶ Run</button>
+      </form>
+      <form method="post" action="/templates/{{.Name}}/delete" class="inline" onsubmit="return confirm('Delete template {{.Name}}?')">
+        <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+        <button class="btn small ghost danger" type="submit">Delete</button>
+      </form>
+    </div>
+  </article>
+  {{end}}
+</div>
+{{else}}
+<div class="empty-state">
+  <h2>No templates yet</h2>
+  <p class="muted">Save a configuration below, or tick “Save this config as a template” when submitting from Runs.</p>
+</div>
+{{end}}
+
+<details class="panel submit-panel" open>
+  <summary>Save a template</summary>
+  <form method="post" action="/templates" class="stack">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <div class="form-row">
+      <label>Name <input name="name" placeholder="MNIST CUDA training" required autocomplete="off"></label>
+      <label>Priority
+        <select name="priority">
+          <option value="normal">normal</option>
+          <option value="elevated">elevated</option>
+          <option value="high">high</option>
+          <option value="low">low</option>
+        </select>
+      </label>
+      <label>Execution path
+        <select name="target">
+          <option value="">Scheduler default</option>
+          <option value="worker">Pull worker (HTTP)</option>
+          <option value="kubernetes">Kubernetes controller</option>
+        </select>
+      </label>
+    </div>
+    <label>Config (JSON)
+      <textarea name="config" rows="5" spellcheck="false" placeholder='{"type": "mnist_mlp", "epochs": 2, "batch_size": 64}'></textarea>
+    </label>
+    <label>Requirements (JSON, optional)
+      <input name="requirements" placeholder='{"accelerator": "cuda", "min_vram_mb": 2048}' autocomplete="off">
+    </label>
+    <p class="muted small">Suggested templates: MNIST CPU training, MNIST CUDA training, model evaluation, dataset preprocessing, benchmark workload.</p>
+    <div class="dialog-actions"><button class="btn primary small" type="submit">Save template</button></div>
+  </form>
+</details>
+{{end}}
+{{end}}

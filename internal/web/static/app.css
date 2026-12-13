@@ -1077,3 +1077,57 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(3px); 
   gap: 0.35rem;
   justify-content: flex-end;
 }
+
+/* Job templates and queue priority */
+.priority-badge {
+  display: inline-flex;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.priority-badge.p2 {
+  border-color: #f8717199;
+  color: #f87171;
+  background: #f8717114;
+}
+
+.priority-badge.p1 {
+  border-color: #fbbf2499;
+  color: #fbbf24;
+  background: #fbbf2414;
+}
+
+.priority-badge.p-1 {
+  color: var(--muted);
+  background: var(--surface-2);
+}
+
+.template-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.template-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.template-config {
+  margin: 0;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 0.75rem;
+  max-height: 9rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

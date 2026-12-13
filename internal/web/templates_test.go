@@ -49,6 +49,7 @@ func TestInfrastructurePagesRender(t *testing.T) {
 		}}}},
 		{"gpus", GPUSView{Devices: []GPUDevice{{Name: "GTX 1650 SUPER", UUID: "GPU-1", Arch: "Turing", Node: "mallard-server", Util: gauge, VRAM: gauge, Temp: gauge, Spark: "0,26 100,2"}}, Profiles: gpuProfiles()}},
 		{"efficiency", EfficiencyView{Nodes: []NodeEfficiency{{Name: "mallard-server", CPU: gauge, RAM: gauge, GPU: gauge}}}},
+		{"templates", TemplatesView{Templates: []store.JobTemplate{{Name: "MNIST CUDA", Config: `{"type":"mnist_mlp"}`, Priority: 2, Target: "worker", Requirements: `{"accelerator":"cuda"}`, UpdatedAt: "2026-12-13T00:00:00Z"}}}},
 		{"models", ModelsView{Models: []store.Model{{ID: 1, Name: "mnist-mlp", Version: "2", Status: "production",
 			ArtifactURI: "s3://models/mnist/v2", CreatedAt: "2026-12-13T00:00:00Z", UpdatedAt: "2026-12-13T00:00:00Z"}}}},
 		{"datasets", DatasetsView{

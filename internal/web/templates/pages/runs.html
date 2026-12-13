@@ -58,6 +58,14 @@
           <option value="kubernetes">Kubernetes controller</option>
         </select>
       </label>
+      <label>Priority
+        <select name="priority">
+          <option value="normal">normal</option>
+          <option value="elevated">elevated</option>
+          <option value="high">high</option>
+          <option value="low">low</option>
+        </select>
+      </label>
     </div>
     <label>Config (JSON)
       <textarea name="config" rows="5" spellcheck="false" placeholder='{"epochs": 5, "seed": 42}'></textarea>
@@ -127,7 +135,7 @@
 <div class="table-wrap">
 <table class="data-table runs-table">
   <thead>
-    <tr><th>Job</th><th>Type</th><th>Status</th><th>Worker</th><th>Duration</th><th>Final metric</th><th>Group</th><th></th></tr>
+    <tr><th>Job</th><th>Type</th><th>Status</th><th>Priority</th><th>Worker</th><th>Duration</th><th>Final metric</th><th>Group</th><th></th></tr>
   </thead>
   <tbody>
   {{range .Runs}}
@@ -135,6 +143,7 @@
     <td><a href="{{.URL}}">{{.Key}}</a> <span class="muted small">{{.Title}}</span></td>
     <td>{{if .Job.JobType}}<code>{{.Job.JobType}}</code>{{else}}—{{end}}</td>
     <td><span class="job-status {{lower .Job.LastStatus}}">{{.Job.LastStatus}}</span></td>
+    <td>{{if .Job.Priority}}<span class="priority-badge p{{.Job.Priority}}">{{priorityLabel .Job.Priority}}</span>{{else}}<span class="muted small">normal</span>{{end}}</td>
     <td>{{if .Job.WorkerID}}{{.Job.WorkerID}}{{else}}—{{end}}</td>
     <td>{{.DurationLabel}}</td>
     <td>{{.PrimaryMetric}}</td>
