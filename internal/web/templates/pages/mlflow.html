@@ -141,46 +141,41 @@
 
       <svg
         xmlns="http://www.w3.org/2000/svg"
-        viewBox="0 0 640 220"
+        viewBox="0 0 640 230"
         width="640"
-        height="220"
+        height="230"
         role="img"
         aria-label="{{.Title}} history"
         class="mlflow-chart-svg">
 
-      <line
-        x1="40" y1="30"
-        x2="40" y2="180"
-        stroke="var(--border)"
-        stroke-width="2"/>
+      {{range .Grid}}
+      <line x1="58" y1="{{.}}" x2="616" y2="{{.}}" class="mlflow-chart-grid"/>
+      {{end}}
+      {{range .XTicks}}
+      <line x1="{{.X}}" y1="18" x2="{{.X}}" y2="190" class="mlflow-chart-grid"/>
+      {{end}}
 
-      <line
-        x1="40" y1="180"
-        x2="600" y2="180"
-        stroke="var(--border)"
-        stroke-width="2"/>
+      <line x1="58" y1="18" x2="58" y2="190" class="mlflow-chart-axis"/>
+      <line x1="58" y1="190" x2="616" y2="190" class="mlflow-chart-axis"/>
 
-      <text x="40" y="205"
-        fill="var(--muted)"
-        font-size="11">
-      Step {{.MinStep}}
-      </text>
+      {{range .YTicks}}
+      <text x="{{.X}}" y="{{.Y}}" text-anchor="end" class="mlflow-chart-label">{{.Label}}</text>
+      {{end}}
+      {{range .XTicks}}
+      <text x="{{.X}}" y="{{.Y}}" text-anchor="middle" class="mlflow-chart-label">{{.Label}}</text>
+      {{end}}
 
-      <text x="600" y="205"
-        text-anchor="end"
-        fill="var(--muted)"
-        font-size="11">
-      Step {{.MaxStep}}
-      </text>
-
-      {{range .Series}}
+      {{range $series := .Series}}
       <polyline
-        points="{{.Points}}"
-        class="mlflow-chart-line mlflow-series-{{.Index}}"
+        points="{{$series.Points}}"
+        class="mlflow-chart-line mlflow-series-{{$series.Index}}"
         fill="none"
-        stroke-width="3"
+        stroke-width="2.5"
         stroke-linecap="round"
         stroke-linejoin="round"/>
+      {{range $series.Dots}}
+      <circle cx="{{.X}}" cy="{{.Y}}" r="2.6" class="mlflow-chart-dot mlflow-dot-{{$series.Index}}"/>
+      {{end}}
       {{end}}
     </svg>
 

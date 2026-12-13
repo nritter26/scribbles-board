@@ -1363,3 +1363,18 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(3px); 
 .stat strong { font-size: 1.4rem; }
 
 .tone-bad { color: #f87171; }
+
+/* MLflow chart grid, ticks and data points */
+.mlflow-chart-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+  opacity: 0.45;
+}
+
+.mlflow-chart-dot {
+  stroke: none;
+}
+
+.mlflow-dot-0 { fill: var(--accent); }
+.mlflow-dot-1 { fill: #60a5fa; }

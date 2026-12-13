@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"sort"
 	"strconv"
@@ -16,17 +17,103 @@ type MLflowArtifact struct {
 	URL string
 }
 
+// MLflowChartSeries is one plotted metric line.
 type MLflowChartSeries struct {
 	Name   string
 	Points string
 	Index  int
+	Dots   []MLflowChartPoint
 }
 
+// MLflowChartPoint is one rendered data point marker.
+type MLflowChartPoint struct {
+	X float64
+	Y float64
+}
+
+// MLflowChartTick is one axis label with its SVG position.
+type MLflowChartTick struct {
+	Label string
+	X     float64
+	Y     float64
+}
+
+// MLflowChart is a sized, gridded SVG chart for one run's metric history.
 type MLflowChart struct {
 	Title   string
 	Series  []MLflowChartSeries
 	MinStep int64
 	MaxStep int64
+	XTicks  []MLflowChartTick
+	YTicks  []MLflowChartTick
+	Grid    []float64
+	HasData bool
+}
+
+// Chart plot area inside the 640x230 SVG viewBox. The left gutter holds the
+// value labels and the bottom gutter holds the step labels.
+const (
+	chartLeft   = 58.0
+	chartRight  = 616.0
+	chartTop    = 18.0
+	chartBottom = 190.0
+)
+
+// formatMetricValue keeps tick labels short across loss and accuracy scales.
+func formatMetricValue(v float64) string {
+	abs := math.Abs(v)
+	switch {
+	case abs == 0:
+		return "0"
+	case abs >= 1000:
+		return strconv.FormatFloat(v, 'f', 0, 64)
+	case abs >= 10:
+		return strconv.FormatFloat(v, 'f', 1, 64)
+	case abs >= 1:
+		return strconv.FormatFloat(v, 'f', 2, 64)
+	case abs >= 0.01:
+		return strconv.FormatFloat(v, 'f', 3, 64)
+	default:
+		return strconv.FormatFloat(v, 'g', 3, 64)
+	}
+}
+
+// niceTicks builds a rounded value scale with about count intervals.
+func niceTicks(min, max float64, count int) []float64 {
+	if count < 1 {
+		count = 4
+	}
+	if max < min {
+		min, max = max, min
+	}
+	if max == min {
+		span := math.Abs(max) * 0.1
+		if span == 0 {
+			span = 1
+		}
+		min, max = min-span, max+span
+	}
+	raw := (max - min) / float64(count)
+	magnitude := math.Pow(10, math.Floor(math.Log10(raw)))
+	normalized := raw / magnitude
+	var step float64
+	switch {
+	case normalized <= 1:
+		step = magnitude
+	case normalized <= 2:
+		step = 2 * magnitude
+	case normalized <= 5:
+		step = 5 * magnitude
+	default:
+		step = 10 * magnitude
+	}
+	start := math.Floor(min/step) * step
+	end := math.Ceil(max/step) * step
+	var ticks []float64
+	for v := start; v <= end+step/2; v += step {
+		ticks = append(ticks, math.Round(v/step)*step)
+	}
+	return ticks
 }
 
 // MLflowView is the experiments page payload.
@@ -103,15 +190,46 @@ func buildMLflowChart(
 
 	chart.MinStep = minStep
 	chart.MaxStep = maxStep
+	chart.HasData = true
 
 	stepRange := float64(maxStep - minStep)
-	valueRange := maxValue - minValue
-
 	if stepRange == 0 {
 		stepRange = 1
 	}
+
+	// A rounded value scale keeps the axis readable for both losses below 1
+	// and accuracy percentages.
+	valueTicks := niceTicks(minValue, maxValue, 4)
+	yMin, yMax := valueTicks[0], valueTicks[len(valueTicks)-1]
+	valueRange := yMax - yMin
 	if valueRange == 0 {
 		valueRange = 1
+	}
+	for _, tick := range valueTicks {
+		y := chartBottom - (tick-yMin)/valueRange*(chartBottom-chartTop)
+		chart.YTicks = append(chart.YTicks, MLflowChartTick{
+			Label: formatMetricValue(tick), X: chartLeft - 8, Y: y + 3.5,
+		})
+		chart.Grid = append(chart.Grid, y)
+	}
+
+	// X axis: show at most five evenly spaced steps, always including the
+	// first and last one.
+	tickCount := 4
+	if maxStep-minStep <= 4 {
+		tickCount = int(maxStep - minStep)
+	}
+	for i := 0; i <= tickCount; i++ {
+		step := minStep
+		if tickCount > 0 {
+			step = minStep + int64(math.Round(float64(maxStep-minStep)*float64(i)/float64(tickCount)))
+		}
+		x := chartLeft + float64(step-minStep)/stepRange*(chartRight-chartLeft)
+		chart.XTicks = append(chart.XTicks, MLflowChartTick{
+			Label: "Step " + strconv.FormatInt(step, 10),
+			X:     x,
+			Y:     chartBottom + 20,
+		})
 	}
 
 	for index, key := range keys {
@@ -121,22 +239,17 @@ func buildMLflowChart(
 		}
 
 		var points []string
-
+		series := MLflowChartSeries{Name: key, Index: index}
 		for _, metric := range metrics {
-			x := 40 + 560*float64(metric.Step-minStep)/stepRange
-			y := 180 - 150*(metric.Value-minValue)/valueRange
-
-			points = append(
-				points,
-				fmt.Sprintf("%.1f,%.1f", x, y),
-			)
+			x := chartLeft + float64(metric.Step-minStep)/stepRange*(chartRight-chartLeft)
+			y := chartBottom - (metric.Value-yMin)/valueRange*(chartBottom-chartTop)
+			points = append(points, fmt.Sprintf("%.1f,%.1f", x, y))
+			if len(metrics) <= 40 {
+				series.Dots = append(series.Dots, MLflowChartPoint{X: x, Y: y})
+			}
 		}
-
-		chart.Series = append(chart.Series, MLflowChartSeries{
-			Name:   key,
-			Points: strings.Join(points, " "),
-			Index:  index,
-		})
+		series.Points = strings.Join(points, " ")
+		chart.Series = append(chart.Series, series)
 	}
 
 	return chart
